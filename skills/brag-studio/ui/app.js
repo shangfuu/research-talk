@@ -154,7 +154,11 @@ function clickSelect(el, ev) {
   if (g) return selectGroup(g);
   setSel({ scene: cur.scene, items: [it], group: null });
 }
-const isSelected = (el) => sel && sel.scene === cur.scene && sel.items.some((x) => { const n = findEl(sel.scene, x.sel); return n && (n === el || n.contains(el)); });
+// right-click keeps the selection when it lands on it: the element itself, or (for a group / multi-selection) inside a member
+const isSelected = (el) => sel && sel.scene === cur.scene && sel.items.some((x) => {
+  const n = findEl(sel.scene, x.sel);
+  return n && (n === el || (sel.items.length > 1 && n.contains(el)));
+});
 
 // apply an edit to every selected element
 function cleanEdit(e) {
@@ -202,6 +206,18 @@ function ungroup() {
   changed();
 }
 
+// is the element visible at this moment (not faded out / hidden by itself or an ancestor)?
+function shown(el) {
+  let o = 1;
+  for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+    const cs = cur.win.getComputedStyle(n);
+    if (cs.display === "none" || cs.visibility === "hidden") return false;
+    o *= parseFloat(cs.opacity);
+    if (o < 0.05) return false;
+  }
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0;
+}
 function rectOf(el) { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }
 function union(rs) {
   const x = Math.min(...rs.map((r) => r.x)), y = Math.min(...rs.map((r) => r.y));
@@ -229,16 +245,16 @@ function drawBoxes() {
   for (const e of Object.values(draft.elements)) {
     if (e.scene !== cur.scene || selected.has(e.sel)) continue;
     const n = findEl(e.scene, e.sel);
-    if (n) mark(rectOf(n), "edit");
+    if (n && shown(n)) mark(rectOf(n), "edit");
   }
   for (const g of Object.values(draft.groups || {})) {
     if (g.scene !== cur.scene || (sel && sel.group === g.id)) continue;
-    const rs = g.members.map((m) => findEl(g.scene, m.sel)).filter(Boolean).map(rectOf);
+    const rs = g.members.map((m) => findEl(g.scene, m.sel)).filter((n) => n && shown(n)).map(rectOf);
     if (rs.length) mark(union(rs), "group", g.name);
   }
   draft.prompts.forEach((p, i) => {
     if (p.scene !== cur.scene) return;
-    const rs = (p.sels || [p.sel]).map((s) => findEl(p.scene, s)).filter(Boolean).map(rectOf);
+    const rs = (p.sels || [p.sel]).map((s) => findEl(p.scene, s)).filter((n) => n && shown(n)).map(rectOf);
     if (rs.length) mark(union(rs), "prompt", `P${i + 1} 待處理`);
   });
 }
@@ -395,7 +411,7 @@ function renderTimeline() {
   const sr = $("scenesRow"), stops = $("stopsRow");
   sr.innerHTML = ""; stops.innerHTML = "";
   const sc0 = sceneAt(T);
-  for (const sc of proj.scenes) {
+  for (const sc of proj.scenes.slice().sort((a, b) => b.dur - a.dur)) {
     const d = document.createElement("div");
     d.className = "scene" + (sc.id === sc0.id ? " cur" : "") + (sceneHasChanges(sc.id) ? " edited" : "");
     d.style.left = pctAll(sc.start); d.style.width = pctAll(sc.dur);

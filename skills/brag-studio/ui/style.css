@@ -51,9 +51,9 @@ main { flex: 1; display: flex; min-height: 0; }
 #time { min-width: 140px; text-align: center; }
 #timeline { padding: 0 12px 12px; background: var(--panel); user-select: none; }
 #scenesRow { position: relative; height: 24px; margin-bottom: 8px; background: var(--bg); border-radius: 5px; overflow: hidden; }
-.scene { position: absolute; top: 0; height: 24px; border-left: 1px solid var(--line); padding: 3px 6px; font-size: 11px; color: var(--muted); overflow: hidden; white-space: nowrap; cursor: pointer; }
-.scene:hover { background: rgba(255,255,255,.05); }
-.scene.cur { color: #fff; background: rgba(91,156,255,.28); }
+.scene { position: absolute; top: 0; height: 24px; background: #171b21; border-left: 1px solid var(--line); border-right: 1px solid var(--line); padding: 3px 6px; font-size: 11px; color: var(--muted); overflow: hidden; white-space: nowrap; cursor: pointer; }
+.scene:hover { background: #20262e; }
+.scene.cur { color: #fff; background: #2b3f5e; }
 .scene.edited::after { content: ""; position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
 #ovHead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
 #trackWrap { display: flex; align-items: center; gap: 8px; }
@@ -112,4 +112,5 @@ main { flex: 1; display: flex; min-height: 0; }
 #modal textarea { min-height: 110px; }
 #modal video { width: 100%; border-radius: 6px; background: #000; }
 #modal .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+#modal .acts a, .run .acts a { color: inherit; text-decoration: none; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 8px 16px; border-radius: 8px; z-index: 70; }

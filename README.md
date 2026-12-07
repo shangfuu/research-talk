@@ -1,16 +1,11 @@
-# brag + /brag-pptx
+# brag + /brag-pptx + /brag-studio
 
 This repo is [latent-spaces/brag](https://github.com/latent-spaces/brag) (the `/brag` and `/brag-slim` launch-video skills, MIT) plus two skills of our own:
 
+- **`/brag-studio`** — a local web editor for a /brag video. Scrub the timeline, jump between click stops, drag / resize / hide / group elements, turn animations off, edit page splits and speaker notes, or right-click an element and leave a prompt. Press 執行 and the agent in your terminal applies it and renders a new version of both the video and the pptx.
 - **`/brag-pptx`** — turn a /brag video or Hyperframes slide deck into a native, editable PowerPoint with click-by-click animations. No embedded video. Use it when the venue can't run `index.html`, or when you need a deck people can edit afterwards.
-- **`/brag-studio`** — a local web editor for a /brag video: scrub the timeline, jump between click stops, drag / resize / hide elements, turn animations off, edit page splits and speaker notes, or right-click an element and leave a prompt. Press 執行 and the agent in your terminal applies it and renders a new version of both the video and the pptx.
 
-## What /brag-pptx produces
-
-- **Native shapes** — text, cards, boxes, table cells and bars become real PowerPoint text boxes and rectangles you can edit.
-- **Transparent images** — equations (KaTeX), plots, `<svg>` wiring and anything else that can't be a shape.
-- **Click animations** — every animation step of the source becomes one click (fade / wipe / letter-by-letter typing / motion path), with the original timing and delays.
-- **Speaker notes and audio** — narration lines or captions become notes; root-timeline audio clips can be embedded and played on their click.
+![brag-studio: the scene at the playhead, a selected group, a pending prompt, speaker notes per step and the two-level timeline](docs/assets/brag-studio/editor.png)
 
 ## Install
 
@@ -31,6 +26,93 @@ rsync -a --exclude '.DS_Store' skills/brag-studio/ ~/.claude/skills/brag-studio/
 ```
 
 Use your agent's skills folder instead of `~/.claude/skills/` for Codex, opencode and others (e.g. `~/.agents/skills/`). Restart the agent after copying. Like the other skills, both are also symlinked into `.claude/skills/`, `.agents/skills/` and `.opencode/skills/` for agents that discover skills from the project root.
+
+## /brag-studio walkthrough
+
+The screenshots below use the `swiss-grid` example that `npx hyperframes init` creates.
+
+### 1. Open the editor
+
+Point it at a Hyperframes project (for a /brag run that is `<output-dir>/composition/`):
+
+```text
+/brag-studio open brag-output/composition in the editor
+```
+
+The agent starts a local server, opens `http://127.0.0.1:4810/` in your browser, and then waits in the terminal for you to press 執行. The badge at the top right shows whether an agent is waiting.
+
+### 2. Find the moment you want to change
+
+- The **top row** of the timeline is the whole video, one block per scene. Click a scene to go there.
+- The **bottom track** is the current scene. Its numbered dots are the click stops (one click each in the pptx). Click a dot to jump to it, or use ← / → (stops), Shift+← / → (scenes) and space (play).
+- Drag a dot to move a stop, add one with **＋ 停點**, or right-click a dot to delete it or make it **start a new PowerPoint page** (the orange square ③ in the screenshot above).
+- The **speaker notes** panel has one box per step; the current step is highlighted.
+
+### 3. Edit the layout
+
+- Click an element to select it. Drag it to move it, drag the corner to resize it, or type exact numbers in the panel.
+- **Shift+click** adds more elements. **建立群組** (⌘G) saves them as a named group: one click then selects the whole group, and a double-click selects a single member.
+- These edits apply to the element for the whole scene: its animation still plays, just from the new position.
+
+### 4. Turn an effect off, or ask for a different one
+
+Right-click an element (or a group):
+
+<img src="docs/assets/brag-studio/context-menu.png" alt="right-click menu: 關閉動畫, 隱藏, 輸入 prompt, 解散群組, 重設" width="420">
+
+- **關閉動畫** keeps the element exactly as it looks at this moment, with no animation.
+- **隱藏** hides it.
+- **輸入 prompt…** describes any other change in words. The agent will make it in the HTML / GSAP:
+
+![the prompt dialog on the 3 OF 4 headline: "Count 3 OF 4 up from 0 OF 4 instead of fading it in"](docs/assets/brag-studio/prompt.png)
+
+Pending prompts are outlined in purple on the stage (`P1 待處理`). Everything you changed is listed under **這一版的修改**, where you can jump to it or remove it.
+
+### 5. Press 執行
+
+The page queues the draft as a new version. The agent in the terminal picks it up and gets a short brief for each prompt, with a screenshot that outlines the element in red:
+
+```text
+RUN v002 · base v001 · video yes · pptx yes
+note from the user: count-up for 3 OF 4
+project copy for this version: brag-studio/v002/project
+
+PROMPTS (1) — change the composition source so each one is done:
+
+1. scene "graphics" · file brag-studio/v002/project/compositions/graphics.html
+   element: div.stat-value 「3 OF 4」
+   selector: [data-composition-id="graphics"]:not(:has([data-composition-id="graphics"])) #stat3 > div:nth-of-type(1)
+   time: 9.50 s in the video (9.50 s into the scene)
+   screenshot (outlined in red): brag-studio/v002/shots/p1.png
+   request: Count "3 OF 4" up from 0 OF 4 instead of fading it in
+```
+
+The agent edits only that version's copy of the project, reports each step, and runs `build.mjs`. That script applies your layout edits, stops and notes, then renders `brag.mp4` and builds `deck.pptx`. You can follow along in the page:
+
+![v002 being processed: the banner and the version list show the agent's progress, v001 is done with its video and pptx](docs/assets/brag-studio/running.png)
+
+This works with any agent that can run shell commands: Claude Code, Codex, opencode, pi or Antigravity.
+
+### 6. Check the new version, keep going
+
+When the build finishes, the editor switches to the new version. Each version shows its video (▶ 影片) and its pptx (⬇ pptx):
+
+![the finished v002 video, with 3 OF 4 counted up, played inside the editor](docs/assets/brag-studio/versions.png)
+
+Every run gets its own folder (`brag-studio/v001/`, `v002/`, …) with its source, edits, video and pptx. Nothing is overwritten, and **載入此版繼續編輯** takes you back to any version.
+
+### 7. Stop
+
+Press **結束 studio** (top right). The server stops and the agent stops waiting. If you just close the tab, the agent notices within about 15 seconds, stops waiting, and asks you in the terminal whether to continue (it reopens the page) or end. All versions stay in the runs folder, and starting `/brag-studio` again continues from there.
+
+How it works and its limits: [`skills/brag-studio/SKILL.md`](skills/brag-studio/SKILL.md). It needs everything brag-pptx needs, plus FFmpeg for the video.
+
+## What /brag-pptx produces
+
+- **Native shapes** — text, cards, boxes, table cells and bars become real PowerPoint text boxes and rectangles you can edit.
+- **Transparent images** — equations (KaTeX), plots, `<svg>` wiring and anything else that can't be a shape.
+- **Click animations** — every animation step of the source becomes one click (fade / wipe / letter-by-letter typing / motion path), with the original timing and delays.
+- **Speaker notes and audio** — narration lines or captions become notes; root-timeline audio clips can be embedded and played on their click.
 
 ## Use /brag-pptx
 
@@ -70,35 +152,6 @@ Optional `pptx.config.json` tunes page splits, wipe/typing selectors, font mappi
 - Scale, counters and drawing-on strokes appear as end states, not tweens.
 - `<video>`, canvas animations, 3D transforms and anything outside the 1920×1080 stage are not converted.
 
-## Use /brag-studio
-
-```text
-/brag-studio open brag-output/composition in the editor
-```
-
-The agent starts a local server and opens `http://127.0.0.1:4810/`, then waits in the terminal.
-
-```
-┌──────────────────────────────────────────┬──────────────┐
-│                                          │ 元件 x/y/w/h  │
-│      the scene at the playhead (live)    │ 隱藏 · 關閉動畫 │
-│   click / drag / resize · right-click    ├──────────────┤
-│                                          │ speaker notes │
-├──────────────────────────────────────────┤ changes       │
-│ ◀ 上一步  ▶  下一步 ▶   0:07.4 / 0:20.0     │ 執行 ▶         │
-│ | hook | goals |  demo  | outro |  scenes │ v003 ✓ ▶ ⬇    │
-│ ├──①────②──③─────│──■④────⑤──┤ this one │ v002 ✓ ▶ ⬇    │
-└──────────────────────────────────────────┴──────────────┘
-```
-
-- **Timeline** — a row of scenes for the whole video, and below it the current scene with its numbered click stops. Click a stop to jump to it, ← / → for the previous / next stop, Shift+← / → for scenes. Drag stops, add them, or mark one as the start of a new PowerPoint page.
-- **Stage** — select, move and resize elements; Shift+click to select several and group them (⌘G), so one click picks the whole group. Right-click for 關閉動畫 (freeze the element as it looks now), 隱藏, or **輸入 prompt…** to ask for anything else ("slide in from the left instead", "drop the typing effect").
-- **結束 studio** — stops the server and the waiting agent. Closing the tab also tells the agent, which stops waiting and asks whether to continue or end.
-- **執行 / Run** — the page queues the draft; the agent in the terminal (any agent that runs shell commands: Claude Code, Codex, opencode, pi, Antigravity) copies the base version, applies the prompts to the HTML / GSAP, then `build.mjs` bakes the layout edits and renders `brag.mp4` + `deck.pptx`. Progress shows on the page, and the new version loads when it's done.
-- **Versions** — every run is its own folder (`brag-studio/v001/`, `v002/`, …) with its source, edits, video and pptx. Nothing is overwritten; load any version to keep editing from there.
-
-How it works and its limits: [`skills/brag-studio/SKILL.md`](skills/brag-studio/SKILL.md). Needs everything brag-pptx needs, plus FFmpeg for the video.
-
 ## /brag and /brag-slim
 
 Unchanged from upstream: `/brag` turns the project you built into a short launch video with music, motion and share copy, rendered with [Hyperframes](https://hyperframes.heygen.com/); `/brag-slim` is the single-file version for Opus 5.5, Sonnet 5.5 and Fable 5.2. Requirements: Node.js 22+, FFmpeg on `PATH`, `npx hyperframes`.
@@ -113,6 +166,7 @@ For their full documentation see the [upstream README](https://github.com/latent
 - `.claude/skills/`, `.agents/skills/`, `.opencode/skills/` — symlinks to `skills/*` for agent discovery
 - `.claude-plugin/`, `.codex-plugin/`, `plugin.json` — plugin manifests (upstream)
 - `examples/`, `docs/` — upstream benchmark sites and launch site
+- `docs/assets/brag-studio/` — the brag-studio screenshots in this README
 
 ## Syncing with upstream
 
