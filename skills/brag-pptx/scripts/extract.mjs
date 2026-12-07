@@ -282,7 +282,7 @@ try {
       await page.evaluate(() => document.fonts.ready);
       // pages that build themselves asynchronously (e.g. a wrapped brag-slim stage) expose a promise here
       await page.evaluate(() => window.__pptxReady || true);
-      await page.waitForFunction((id) => window.__timelines && window.__timelines[id], { timeout: 60000 }, sc.id);
+      await page.waitForFunction((id) => !!(window.__timelines && window.__timelines[id]), { timeout: 60000 }, sc.id);
       await page.evaluate(inPage, CFG);
       const D = sc.dur;
       // structure (time-invariant): walk the scene root at a late, still-visible moment

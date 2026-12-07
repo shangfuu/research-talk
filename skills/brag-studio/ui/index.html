@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>brag studio</title>
+<link rel="stylesheet" href="/ui/style.css" />
+</head>
+<body>
+<header id="top">
+  <div class="brand">brag studio</div>
+  <div id="base">編輯基於 <b id="baseId">—</b></div>
+  <div id="banner" hidden></div>
+  <div class="spacer"></div>
+  <span id="agentState" class="agent off"></span>
+  <span id="saveState" class="muted"></span>
+  <button id="quitBtn" title="關閉伺服器，讓終端機裡的 agent 停止等待">結束 studio</button>
+</header>
+
+<main>
+  <section id="viewer">
+    <div id="stageBox">
+      <div id="stage">
+        <iframe id="frame" title="scene preview"></iframe>
+        <div id="overlay">
+          <div id="hoverBox" class="box" hidden></div>
+          <div id="selBox" class="box sel" hidden><div class="tag"></div><div class="handle" data-handle="se"></div></div>
+          <div id="marks"></div>
+        </div>
+        <div id="loading" hidden>載入場景…</div>
+      </div>
+    </div>
+
+    <div id="transport">
+      <button id="prevScene" title="上一個場景 (Shift+←)">⏮</button>
+      <button id="prevStop" title="上一步 (←)">◀ 上一步</button>
+      <button id="play" title="播放 / 暫停 (空白鍵)">▶</button>
+      <button id="nextStop" title="下一步 (→)">下一步 ▶</button>
+      <button id="nextScene" title="下一個場景 (Shift+→)">⏭</button>
+      <span id="time" class="mono">0:00.0 / 0:00.0</span>
+      <span id="sceneName" class="muted"></span>
+      <div class="spacer"></div>
+      <button id="addStop" title="在目前時間加一個停點">＋ 停點</button>
+      <span class="muted small">點數字跳到那一步 · 拖曳移動 · 右鍵：刪除 / 換頁</span>
+    </div>
+    <div id="timeline">
+      <div id="scenesRow" title="整支影片：點場景跳過去"></div>
+      <div id="trackWrap">
+        <span id="trackStart" class="mono small muted"></span>
+        <div id="track">
+          <div id="stopsRow"></div>
+          <div id="playhead"></div>
+        </div>
+        <span id="trackEnd" class="mono small muted"></span>
+      </div>
+    </div>
+  </section>
+
+  <aside id="side">
+    <div class="panel" id="elPanel">
+      <h3>元件</h3>
+      <div id="elEmpty" class="muted">在畫面上點一個元件來選取；Shift+點可以多選；右鍵有更多動作。</div>
+      <div id="elBody" hidden>
+        <div id="elLabel" class="label"></div>
+        <div id="elSel" class="mono small muted sel-text"></div>
+        <div id="grpRow" class="row" hidden><label style="flex:1">群組名稱<input id="grpName" type="text" /></label></div>
+        <div id="posGrid" class="grid4">
+          <label>X 位移<input id="inDx" type="number" step="1" /></label>
+          <label>Y 位移<input id="inDy" type="number" step="1" /></label>
+          <label>寬<input id="inW" type="number" step="1" placeholder="auto" /></label>
+          <label>高<input id="inH" type="number" step="1" placeholder="auto" /></label>
+        </div>
+        <div class="row">
+          <label class="check"><input id="inHidden" type="checkbox" /> 隱藏</label>
+          <label class="check"><input id="inFreeze" type="checkbox" /> 關閉動畫</label>
+        </div>
+        <div class="row">
+          <button id="btnParent">選取上一層</button>
+          <button id="btnGroup">建立群組</button>
+          <button id="btnPrompt">輸入 prompt…</button>
+          <button id="btnReset" class="danger">重設</button>
+        </div>
+        <div class="muted small" style="margin-top:6px">Shift+點 加減元件 · 群組上雙擊（或 Alt+點）選單一成員 · ⌘G 建立群組</div>
+      </div>
+    </div>
+
+    <div class="panel" id="notesPanel">
+      <h3>講者備註 · <span id="notesScene"></span></h3>
+      <div id="notesList"></div>
+    </div>
+
+    <div class="panel" id="changesPanel">
+      <h3>這一版的修改</h3>
+      <div id="changesList"></div>
+    </div>
+
+    <div class="panel" id="runPanel">
+      <h3>執行</h3>
+      <div class="row">
+        <label class="check"><input id="optVideo" type="checkbox" checked /> 影片</label>
+        <label class="check"><input id="optPptx" type="checkbox" checked /> pptx</label>
+      </div>
+      <input id="runNote" type="text" placeholder="這一版的說明（可不填）" />
+      <button id="runBtn" class="primary">▶ 執行</button>
+      <div id="runHint" class="muted small">每次執行都會存成新的版本，不會覆蓋之前的輸出。</div>
+      <div id="runsList"></div>
+    </div>
+  </aside>
+</main>
+
+<div id="menu" hidden></div>
+<div id="modal" hidden><div class="dialog"></div></div>
+<div id="toast" hidden></div>
+<script type="module" src="/ui/app.js"></script>
+</body>
+</html>
