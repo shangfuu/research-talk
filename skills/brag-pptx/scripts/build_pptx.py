@@ -250,6 +250,9 @@ def vis(nid, spid, val, delay=0):
             f'<p:to><p:strVal val="{val}"/></p:to></p:set>')
 
 
+WIPES = {"wipeLeft": (8, "wipe(left)"), "wipeRight": (2, "wipe(right)"), "wipeUp": (4, "wipe(down)"), "wipeDown": (1, "wipe(up)")}
+
+
 def effect(nid, e, node):
     ms = int(e["delay"] * 1000)
     spid, kind = e["spid"], e["type"]
@@ -259,10 +262,18 @@ def effect(nid, e, node):
     if kind == "fadeIn":
         return head(10, "entr", 0) + vis(nid, spid, "visible") + \
             f'<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="{nid()}" dur="400"/>{tgt(spid)}</p:cBhvr></p:animEffect>' + tail
-    if kind in ("wipeLeft", "wipeUp"):
-        sub, flt = (8, "wipe(left)") if kind == "wipeLeft" else (4, "wipe(down)")
+    if kind in WIPES:  # wipe(<side>) names the side the reveal starts from; wipeUp = grows upward = from the bottom
+        sub, flt = WIPES[kind]
         return head(22, "entr", sub) + vis(nid, spid, "visible") + \
-            f'<p:animEffect transition="in" filter="{flt}"><p:cBhvr><p:cTn id="{nid()}" dur="500"/>{tgt(spid)}</p:cBhvr></p:animEffect>' + tail
+            f'<p:animEffect transition="in" filter="{flt}"><p:cBhvr><p:cTn id="{nid()}" dur="{int(e.get("dur", 0.5) * 1000)}"/>{tgt(spid)}</p:cBhvr></p:animEffect>' + tail
+    if kind == "zoom":  # PowerPoint "Zoom": width/height from <scale>× to their own size, with a fade
+        dur, k = int(e.get("dur", 0.5) * 1000), e.get("from", 0.5)
+        sc = lambda a: (f'<p:anim calcmode="lin" valueType="num"><p:cBhvr><p:cTn id="{nid()}" dur="{dur}" fill="hold"/>{tgt(spid)}'
+                        f'<p:attrNameLst><p:attrName>{a}</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst>'
+                        f'<p:tav tm="0"><p:val><p:strVal val="#{a}*{k}"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="#{a}"/></p:val></p:tav>'
+                        f'</p:tavLst></p:anim>')
+        return head(53, "entr", 16) + vis(nid, spid, "visible") + sc("ppt_w") + sc("ppt_h") + \
+            f'<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="{nid()}" dur="{dur}"/>{tgt(spid)}</p:cBhvr></p:animEffect>' + tail
     if kind == "appear":
         return head(1, "entr", 0) + vis(nid, spid, "visible") + tail
     if kind == "type":  # typewriter: Appear, iterated by letter (ms between letters from config typeSpeed, chars/s)
@@ -402,13 +413,37 @@ def backdrop(opacity):
             "borders": [{"w": 0, "c": "rgb(0,0,0)", "st": "none"}] * 4}
 
 
+def plan_swaps(units):
+    """A unit that changes in place (a colour, lines added to an svg, a dim) is a state that exits as the next one enters.
+    Fading one out while the other fades in dips through half-transparency; instead the brighter-or-equal new state fades
+    in on top and the old one vanishes once it is covered, and a dimmer new state is just there under the old one,
+    which fades out."""
+    def iou(a, b):
+        ax, ay, aw, ah = a; bx, by, bw, bh = b
+        ix = max(0, min(ax + aw, bx + bw) - max(ax, bx)); iy = max(0, min(ay + ah, by + bh) - max(ay, by))
+        u = aw * ah + bw * bh - ix * iy
+        return ix * iy / u if u > 0 else 0
+    for u in units:
+        sts = u["states"]
+        for a, b in zip(sts, sts[1:]):
+            if a.get("exitAt") != b["from"] or a.get("exitKind") or b.get("entryKind") or a.get("transient") or b.get("transient"):
+                continue
+            if abs(b.get("delayIn", 0) - a.get("delayOut", 0)) > 0.15 or iou(a["d"]["bbox"], b["d"]["bbox"]) < 0.5:
+                continue
+            if b["d"].get("opacity", 1) < a["d"].get("opacity", 1) - 0.01:
+                b["entryKind"] = "appear"
+            else:
+                a["exitKind"], a["delayOut"] = "vanish", round(b.get("delayIn", 0) + (b.get("entryDur", 0.4) if b.get("autoEntry") else 0.4), 2)
+
+
 def add_page(prs, dbg, sl, k0, k1):
     sid, stops = sl["id"], sl["stops"]
     s = prs.slides.add_slide(prs.slide_layouts[6])
     s.background.fill.solid()
     s.background.fill.fore_color.rgb = GROUND
     groups = [[] for _ in range(k0, k1 + 1)]
-    static = k1 == k0
+    # a 1-stop page is a still (title / thank-you) unless "animateSingle": its entrance then plays on entry
+    static = k1 == k0 and not CFG.get("animateSingle")
     ov = sl.get("overlay")
     if ov and not (k0 <= ov["stop"] <= k1):
         ov = None
@@ -423,12 +458,19 @@ def add_page(prs, dbg, sl, k0, k1):
             if st["from"] > k1 or st["to"] < k0:
                 continue
             nshapes += 1
-            kind = st.get("entryKind") or unit_entry(u)
+            # explicit (motion hand-over) > config selectors > what the source tween looked like > fade
+            cfg_kind = unit_entry(u)
+            kind = st.get("entryKind") or (cfg_kind if cfg_kind != "fadeIn" else None) or st.get("autoEntry") or "fadeIn"
             if kind == "type" and j > 0:  # type only on the first appearance; later states of the same line (moved, dimmed) fade
                 kind = "fadeIn"
             for shp in add_unit(s, u, st):
-                if st["from"] >= k0 and not static:
-                    groups[st["from"] - k0].append({"spid": shp.shape_id, "type": kind, "delay": st["delayIn"]})
+                if st["from"] >= k0 and not static and not u.get("chrome"):  # root chrome is always just there
+                    eff = {"spid": shp.shape_id, "type": kind, "delay": st["delayIn"]}
+                    if kind == st.get("autoEntry"):
+                        eff["dur"] = st.get("entryDur", 0.5)
+                        if kind == "zoom":
+                            eff["from"] = st.get("zoomFrom", 0.5)
+                    groups[st["from"] - k0].append(eff)
                     mv = st.get("motion")
                     if mv:
                         groups[st["from"] - k0].append({"spid": shp.shape_id, "type": "motion", "delay": mv["delay"], "dur": mv["dur"],
@@ -503,6 +545,7 @@ def main():
         dbg.slide_width, dbg.slide_height = prs.slide_width, prs.slide_height
     for sl in X["slides"]:
         merge_states(sl["units"])
+        plan_swaps(sl["units"])
         for k0, k1 in pages_of(sl):
             add_page(prs, dbg, sl, k0, k1)
     prs.save(A.out)
