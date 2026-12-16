@@ -1,6 +1,6 @@
 ---
 name: brag-studio
-description: Open a local web editor for a /brag (Hyperframes) video so the user can scrub the timeline, jump between click stops, drag / resize / hide / group elements, turn an element's animation off, edit page splits and speaker notes, and right-click an element to leave a prompt ("make this slide in from the left"). Pressing 執行 / Run in the page hands the run back to you in the terminal: you apply the prompts to a copy of the project, then one script bakes the edits and renders a new versioned video + PowerPoint (via brag-pptx). Every run is a new version; nothing is overwritten. Use when someone says "/brag-studio", "edit the brag video", "let me adjust the layout / slides in a browser", or wants to tweak a /brag video or its pptx without describing every change in chat.
+description: Open a local web editor for a /brag (Hyperframes) video so the user can edit the story outline (overall story, each scene's title / on-screen content / narration / length, add / remove / reorder scenes), scrub the timeline, jump between click stops, drag / resize / hide / group elements, turn an element's animation off, edit page splits and speaker notes, and right-click an element to leave a prompt ("make this slide in from the left"). Pressing 執行 / Run in the page hands the run back to you in the terminal: you apply the prompts to a copy of the project, then one script bakes the edits and renders a new versioned video + PowerPoint (via brag-pptx). Every run is a new version; nothing is overwritten. Use when someone says "/brag-studio", "edit the brag video", "let me adjust the layout / slides in a browser", or wants to tweak a /brag video or its pptx without describing every change in chat.
 ---
 
 # /brag-studio
@@ -44,7 +44,7 @@ bash <brag-pptx-dir>/scripts/setup.sh
    ```
    The first output line says what happened:
    - `WAITING …`: nothing yet; run the same command again. Keep doing this; do not ask the user anything in between.
-   - `RUN vNNN …`: a run to handle — go to step 3. The rest of the output lists the project copy for this version, each prompt (scene, composition file, the element selector(s) — several for a group or multi-selection, to be treated together — time, screenshot with the element(s) outlined in red, the user's words) and the commands to run next.
+   - `RUN vNNN …`: a run to handle — go to step 3. The rest of the output lists the project copy for this version, each prompt (scene, composition file, the element selector(s) — several for a group or multi-selection, to be treated together — time, screenshot with the element(s) outlined in red, the user's words), the outline changes if the user edited the outline (`OUTLINE …`), and the commands to run next.
    - `QUIT …`: the user pressed 結束 studio and the server has already stopped. Stop waiting; tell the user the studio is closed and where the versions are. Done.
    - `PAGE CLOSED …`: the user closed the editor tab. Stop waiting — do **not** loop again. Tell the user the page was closed, give the URL (the server is still running), and ask: continue (reopen the URL for them, then wait again) or end (stop the server).
    - `SERVER DOWN …`: the server is gone (killed or crashed). Stop waiting, tell the user, and offer to start it again (step 1 with the same `--runs`).
@@ -57,6 +57,13 @@ bash <brag-pptx-dir>/scripts/setup.sh
    - If a request is ambiguous, pick the most reasonable reading and say what you did in the status line.
    - After each prompt: `node <skill-dir>/scripts/status.mjs --runs <runs> --run vNNN --step "prompt 2/3 done: <what you changed>"`.
 
+   **Outline changes** (the `OUTLINE` section; do them before the prompts, since they can add, remove or move scenes):
+   - Text changes to a scene's title / 畫面內容 / 旁白 mean: change what that scene shows and says. 旁白 is narration or the speaker script; if the project has voiceover audio or captions, regenerate or adjust them the way the project made them, or say you could not.
+   - New scenes: write `compositions/<new-id>.html` in the neighbouring scenes' style (a copy of the `from` scene when given), register `window.__timelines["<new-id>"]`, add its host to `index.html`, and write the id you chose into that entry's `"id"` in `vNNN/outline.json`.
+   - Removed scenes: drop their hosts. Then lay the scenes out back to back in the wanted order with the wanted lengths: `data-start` / `data-duration`, the slideshow manifest if there is one, and anything timed to the whole video (music cues, narration, captions); stretch or trim a scene's timeline to its new length.
+   - If the overall story changed, re-read the scenes and adjust their wording to tell it.
+   - `build.mjs` refuses to build until every outline scene exists in the project, then saves the outline with the version (`project/studio-outline.json`) and moves the user's stops along with their scenes. Report with `status.mjs --step "outline done: …"`.
+
 4. **Build**: `node <skill-dir>/scripts/build.mjs --runs <runs> --run vNNN`. It reports its own progress to the page. If it fails, read the error (and the log it names), fix what is yours to fix (e.g. a composition you broke) and run it again; if you cannot, `status.mjs --fail "<why>"` — the page gives the prompts back to the user's draft.
 
 5. **Report and loop**: tell the user in one or two lines what changed in vNNN (the page already shows the new version, its video and pptx), then go back to step 2.
@@ -65,8 +72,9 @@ bash <brag-pptx-dir>/scripts/setup.sh
 
 ## What the user does in the page
 
+- Two modes in the header: 畫面 (key 1, everything below) and 大綱 (key 2). 大綱 has a rail on the left listing every scene (number, title, length, a dot when changed; click to jump, drag to reorder) and, on the right, the story — a "這一版想怎麼改故事" note in the user's own words plus the plan's items (collapsed under 計畫內容) — then one card per scene: title, 畫面內容, 旁白 / 講稿, length (times update live). "在這裡插入場景" between cards, duplicate, delete (restorable until Run), and open a scene in 畫面. The direction note reaches you as `DIRECTION` and is the main instruction for that version; it is cleared once the version is built. The first outline comes from `brag-plan.md` (best effort: storyboard tables with a scene and a content column, `### Scene n — name` headings, `**scene-id**` narration bullets); after an outline run each version keeps its own `project/studio-outline.json`.
 - Timeline, two rows: the top row is the whole video, one block per scene (click to go there); the bottom track is only the current scene, with its numbered click stops. Click a stop to jump there; ◀ / ▶ (← / →) previous / next stop, ⏮ / ⏭ (Shift+← / →) previous / next scene, space plays. Drag a stop to move it, "＋ 停點" adds one at the playhead, right-click a stop to delete it or start a new PowerPoint page there.
-- Stage: click an element to select it, drag to move, drag the corner to resize; the panel takes exact numbers. Shift+click adds / removes elements; "建立群組" (⌘G) saves the selection as a named group — clicking any member then selects the whole group (double-click or Alt+click selects one member). Right-click: 關閉動畫 (keep it as it looks at this moment, for the whole scene), 隱藏, 輸入 prompt…, 建立 / 解散群組, 選取上一層, 重設. Everything works on the whole selection.
+- Stage: click an element to select it, drag to move, drag the corner to resize; the panel takes exact numbers. Drag on empty space (or ⌘-drag from on top of an element) draws a selection box that selects every visible element fully inside it (layout-only wrappers are split into their parts); Shift+click / Shift+box adds / removes elements; "建立群組" (⌘G) saves the selection as a named group — clicking any member then selects the whole group (double-click or Alt+click selects one member). Right-click: 關閉動畫 (keep it as it looks at this moment, for the whole scene), 隱藏, 輸入 prompt…, 建立 / 解散群組, 選取上一層, 重設. Everything works on the whole selection. "整頁 prompt" (transport button, P, or the first right-click item) leaves a prompt for the whole scene instead of an element: it reaches you marked `WHOLE PAGE`, with a plain screenshot of that moment, and may change anything in the scene (layout, styling, content, motion).
 - 結束 studio (top right) stops the server and tells the waiting agent to stop.
 - Side panels: speaker notes per stop, a list of everything changed in this draft, and the runs: each version's state and progress, its video and pptx, and "載入此版繼續編輯" to go back to any version.
 
@@ -81,6 +89,7 @@ bash <brag-pptx-dir>/scripts/setup.sh
 ## Options
 
 - `--render-cmd "<command>"` (serve.mjs): how to render the video instead of `npx hyperframes render`, run inside `vNNN/baked/` with `{project}` and `{out}` replaced by the baked folder and the target `.mp4`. Saved in `studio.json`.
+- `--plan <brag-plan.md>` (serve.mjs): the plan the first outline is read from; by default `brag-plan.md` in or next to the project. Saved in `studio.json`.
 - `--port <n>`, `--no-open`, `--runs <dir>`.
 - `build.mjs --only pptx|video` rebuilds just one output.
 

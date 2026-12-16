@@ -166,6 +166,144 @@ export function bake(runs, id) {
   return { dst, cfgFile, proj };
 }
 
+// ---------------- outline: the story + one card per scene ----------------
+// Each version's project/ may hold studio-outline.json ({story, scenes: [{key, id, title, visual, voice}]}), written
+// by build.mjs after an outline change. Without it the outline is read from the project's scenes plus brag-plan.md.
+// story is a list of short items [{group, label, text}] (the plan's own headings / table rows / "**Key**: value" bullets),
+// led by one empty "direction" item where the user says how this version should change the story.
+export const OUTLINE_FILE = "studio-outline.json";
+
+export function findPlan(project, explicit) {
+  const c = explicit ? [path.resolve(explicit)] : [path.join(project, "brag-plan.md"), path.join(path.dirname(project), "brag-plan.md")];
+  return c.find((f) => fs.existsSync(f)) || null;
+}
+
+const clean = (s) => String(s || "").replace(/\*\*|`/g, "").replace(/<br\s*\/?>/gi, "\n").trim();
+const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function matchId(name, ids) {
+  const n = clean(name).toLowerCase();
+  if (!n) return null;
+  const exact = ids.find((id) => id.toLowerCase() === n);
+  if (exact) return exact;
+  const hits = ids.filter((id) => new RegExp(`(^|[^\\w-])${reEsc(id.toLowerCase())}($|[^\\w-])`).test(n));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+const DIRECTION = { kind: "direction", group: "", label: "這一版想怎麼改故事", text: "" };
+const cellsOf = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+// the part of the plan before the storyboard → readable items, no markdown syntax left
+function storyItems(lines) {
+  const items = [];
+  let group = "", block = [];
+  const flush = () => {
+    const b = block.filter((l) => l.trim()); block = [];
+    if (!b.length) return;
+    if (b.every((l) => /^\s*\|/.test(l))) { // a table: one item per row, first cell is the label
+      const rows = b.filter((l) => !/^\s*\|[\s:|-]+\|\s*$/.test(l)).map(cellsOf);
+      for (const r of rows.slice(1)) items.push({ group, label: clean(r[0]), text: clean(r.slice(1).filter(Boolean).join(" · ")) });
+      return;
+    }
+    const kv = b.map((l) => l.match(/^\s*[-*]\s+\*\*(.+?)\*\*\s*[:：]?\s*(.*)$/));
+    if (kv.every(Boolean)) { kv.forEach((m) => items.push({ group, label: clean(m[1]).replace(/[:：]$/, ""), text: clean(m[2]) })); return; }
+    const text = clean(b.map((l) => l.replace(/^\s*[-*]\s+/, "• ")).join("\n"));
+    const last = items[items.length - 1];
+    if (last && last.group === group && last.label === group) last.text += "\n" + text; // more paragraphs of one section
+    else items.push({ group, label: group || "說明", text });
+  };
+  for (const l of lines) {
+    const h = l.match(/^(#{1,4})\s+(.*)$/);
+    if (h) {
+      flush();
+      const t = clean(h[2]);
+      if (h[1] === "#") items.push({ group: "", label: "名稱", text: t.replace(/^brag\s*plan\s*[:：]\s*/i, "") });
+      else group = t.replace(/^[\d.]+\s*/, "");
+    } else if (!l.trim()) flush();
+    else block.push(l);
+  }
+  flush();
+  return [{ ...DIRECTION }, ...items.filter((it) => it.text)];
+}
+// older saved outlines kept the story as one text
+export function storyList(story) {
+  if (Array.isArray(story)) return story.some((x) => x.kind === "direction") ? story : [{ ...DIRECTION }, ...story];
+  return [{ ...DIRECTION }, ...(story ? [{ group: "", label: "整體故事", text: String(story) }] : [])];
+}
+
+// best-effort: brag plans differ (tables, "### Scene n — name", "**scene-id**" voiceover blocks); what is not found stays empty
+export function parsePlan(text, ids) {
+  const out = { story: "", title: {}, visual: {}, voice: {} };
+  if (!text) return out;
+  const lines = text.split(/\r?\n/);
+  const sb = lines.findIndex((l) => /^#{1,4}\s.*(storyboard|分鏡|腳本)/i.test(l));
+  out.story = storyItems(sb > 0 ? lines.slice(0, sb) : lines.slice(0, 60));
+  const set = (k, id, v) => { if (id && v && !out[k][id]) out[k][id] = v; };
+
+  // tables: a header row, then rows; the scene column names the scene, the longest other cell describes it
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*\|/.test(lines[i]) || !/^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] || "")) continue;
+    const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+    const head = cells(lines[i]).map((h) => h.toLowerCase());
+    const sceneCol = head.findIndex((h) => /scene|場景|^id$/.test(h));
+    const contentCol = head.findIndex((h) => /content|visual|畫面|內容|key/.test(h));
+    for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) {
+      if (sceneCol < 0 || contentCol < 0) continue; // not a storyboard table
+      const row = cells(lines[i]);
+      const id = matchId(row[sceneCol], ids);
+      if (!id) continue;
+      set("visual", id, clean(row[contentCol]));
+      if (clean(row[sceneCol]).toLowerCase() !== id.toLowerCase()) set("title", id, clean(row[sceneCol]));
+    }
+  }
+
+  // "### Scene 3 — name — 4s" headings with a paragraph under them (matched by name, else by order)
+  const heads = [];
+  lines.forEach((l, i) => { const m = l.match(/^#{2,4}\s*(?:scene|場景)\s*(\d+)\s*[—–:\-]\s*(.+?)(?:\s*[—–]\s*[\d.]+\s*s)?\s*$/i); if (m) heads.push({ i, n: +m[1], name: m[2] }); });
+  heads.forEach((h, k) => {
+    const id = matchId(h.name, ids) || (heads.length === ids.length ? ids[k] : null);
+    const end = k + 1 < heads.length ? heads[k + 1].i : lines.length;
+    const para = [];
+    for (let j = h.i + 1; j < end; j++) {
+      const l = lines[j].trim();
+      if (/^#/.test(l) || /^[\w\s/-]{3,30}:/.test(l)) break;
+      if (l) para.push(l); else if (para.length) break;
+    }
+    set("title", id, clean(h.name));
+    set("visual", id, clean(para.join("\n")));
+  });
+
+  // "**scene-id**" followed by "- line" bullets: the narration
+  lines.forEach((l, i) => {
+    const m = l.match(/^\s*\*\*([^*]+)\*\*\s*$/);
+    const id = m && matchId(m[1], ids);
+    if (!id) return;
+    const said = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      const t = lines[j].trim();
+      if (/^[-*]\s+/.test(t)) said.push(t.replace(/^[-*]\s+/, ""));
+      else if (t || said.length) break;
+    }
+    set("voice", id, said.join("\n"));
+  });
+  // no scene name: a short lead-in before "：" in the description ("背景與痛點：…")
+  for (const id of ids) { const m = !out.title[id] && (out.visual[id] || "").match(/^([^：\n]{2,24})：/); if (m) out.title[id] = m[1].trim(); }
+  return out;
+}
+
+// the outline of one version: saved card text where there is some, durations always from the project itself
+export function baseOutline(proj, planFile) {
+  const scenes = proj.scenes.slice().sort((a, b) => a.start - b.start);
+  const saved = readJSON(path.join(proj.dir, OUTLINE_FILE));
+  const ids = scenes.map((s) => s.id);
+  const plan = saved ? null : parsePlan(planFile && fs.existsSync(planFile) ? fs.readFileSync(planFile, "utf8") : "", ids);
+  return {
+    story: storyList(saved ? saved.story : plan.story),
+    scenes: scenes.map((s) => {
+      const v = saved ? (saved.scenes || []).find((x) => x.id === s.id) || {} : { title: plan.title[s.id], visual: plan.visual[s.id], voice: plan.voice[s.id] };
+      return { key: s.id, id: s.id, title: v.title || s.id, visual: v.visual || "", voice: v.voice || "", dur: s.dur };
+    }),
+  };
+}
+
 // ---------------- headless chrome (shared with brag-pptx: ~/.cache/brag-pptx) ----------------
 export function loadPuppeteer(dirs = []) {
   for (const d of [...dirs, process.cwd(), path.join(os.homedir(), ".cache/brag-pptx")]) {

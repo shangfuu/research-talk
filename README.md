@@ -51,7 +51,7 @@ The agent starts a local server, opens `http://127.0.0.1:4810/` in your browser,
 ### 3. Edit the layout
 
 - Click an element to select it. Drag it to move it, drag the corner to resize it, or type exact numbers in the panel.
-- **Shift+click** adds more elements. **建立群組** (⌘G) saves them as a named group: one click then selects the whole group, and a double-click selects a single member.
+- **Drag on empty space** to draw a box: every element fully inside it is selected (⌘-drag starts the box on top of an element). **Shift+click** or Shift+box adds more. **建立群組** (⌘G) saves them as a named group: one click then selects the whole group, and a double-click selects a single member.
 - These edits apply to the element for the whole scene: its animation still plays, just from the new position.
 
 ### 4. Turn an effect off, or ask for a different one
