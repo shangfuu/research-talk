@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { parseArgs, readJSON, findRuns, setStatus, bake, bragPptxDir } from "./lib.mjs";
+import { parseArgs, readJSON, writeJSON, findRuns, setStatus, bake, bragPptxDir, readProject, OUTLINE_FILE, storyList } from "./lib.mjs";
 
 const args = parseArgs(process.argv.slice(2));
 const RUNS = findRuns(args);
@@ -37,7 +37,32 @@ function run(cmd, argv, { cwd, log, shell = false } = {}) {
   });
 }
 
+// after an outline change: every card must name a scene of the project; save the outline with the version, and move
+// the stops the user set along with their scene (stops are times in the whole video)
+function settleOutline() {
+  if (!req.outline) return;
+  const target = readJSON(path.join(dir, "outline.json")) || req.outline.target;
+  const proj = readProject(path.join(dir, "project"));
+  const live = target.scenes.filter((s) => !s.cut);
+  const missing = live.filter((s) => !s.id || !proj.scenes.some((x) => x.id === s.id));
+  if (missing.length) throw new Error(`outline scenes not in the project: ${missing.map((s) => s.id || `(no id: "${s.title}")`).join(", ")} — create them, and put each new scene's id into ${path.join(dir, "outline.json")}`);
+  const order = proj.scenes.slice().sort((a, b) => a.start - b.start).map((x) => x.id).filter((x) => live.some((s) => s.id === x));
+  if (order.join() !== live.map((s) => s.id).join()) console.log(`! scene order in the project (${order.join(" → ")}) differs from the outline`);
+  writeJSON(path.join(dir, "project", OUTLINE_FILE), { story: storyList(target.story).map((x) => (x.kind === "direction" ? { ...x, text: "" } : x)), scenes: live.map(({ id: sid, title, visual, voice }) => ({ id: sid, title, visual, voice })) });
+  const old = readProject(path.join(RUNS, req.base, "project"));
+  req.edits = req.edits || {};
+  if (!req.outline.stops0) req.outline.stops0 = req.edits.stops || {}; // the stops as the user set them (a rebuild starts from these)
+  const stops = {};
+  for (const [sid, arr] of Object.entries(req.outline.stops0)) {
+    const a = old.scenes.find((x) => x.id === sid), b = proj.scenes.find((x) => x.id === sid);
+    if (a && b) stops[sid] = arr.map((t) => +Math.min(b.start + b.dur, Math.max(b.start + 0.05, t - a.start + b.start)).toFixed(3));
+  }
+  req.edits.stops = stops;
+  writeJSON(path.join(dir, "request.json"), req);
+}
+
 try {
+  if (req.outline) { step("checking the outline against the project"); settleOutline(); }
   step("applying layout, stops and notes");
   const { dst, cfgFile } = bake(RUNS, id);
 

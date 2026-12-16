@@ -1,6 +1,8 @@
 // brag studio — editor page. Everything the user changes lives in the draft (saved to <runs>/draft.json);
 // 執行 queues it as a new version for the agent in the terminal.
 import { cssFor, fullSelector, sceneRoot, elementKey } from "./edits-css.js";
+import { outlineDiff, fieldChanged, storyOf, storyItemChanged } from "./outline.js";
+import { icon, paintIcons } from "./icons.js";
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -39,7 +41,7 @@ const elOf = (scene, s) => draft.elements[elementKey(scene, s)];
 const single = () => (sel && sel.items.length === 1 && !sel.group ? sel.items[0] : null);
 const groupById = (id) => (draft.groups || {})[id];
 
-const payload = () => { const { elements, groups, stops, splits, notes, prompts } = draft; return { elements, groups, stops, splits, notes, prompts }; };
+const payload = () => { const { elements, groups, stops, splits, notes, prompts, outline } = draft; return { elements, groups, stops, splits, notes, prompts, outline: outline || null }; };
 let saveTimer = null;
 function save() {
   $("saveState").textContent = "未儲存…";
@@ -253,10 +255,57 @@ function drawBoxes() {
     if (rs.length) mark(union(rs), "group", g.name);
   }
   draft.prompts.forEach((p, i) => {
-    if (p.scene !== cur.scene) return;
+    if (p.scene !== cur.scene || p.whole) return;
     const rs = (p.sels || [p.sel]).map((s) => findEl(p.scene, s)).filter((n) => n && shown(n)).map(rectOf);
     if (rs.length) mark(union(rs), "prompt", `P${i + 1} 待處理`);
   });
+}
+
+// ---- box selection ----
+// the scene root and anything covering most of the stage (backgrounds, full-frame wrappers) count as empty space
+const STAGE_AREA = 1920 * 1080;
+function isBackground(el) {
+  if (!el || el === rootEl()) return true;
+  const r = el.getBoundingClientRect();
+  return r.width * r.height >= 0.4 * STAGE_AREA;
+}
+// elements fully inside the box, visible, not background; an element whose ancestor is also inside is covered by it
+function marqueeHits(b) {
+  const root = rootEl(), inside = new Set();
+  for (const el of root.querySelectorAll("*")) {
+    if (el.closest("svg") && el.tagName.toLowerCase() !== "svg") continue;
+    if (["script", "style", "template", "audio", "source"].includes(el.tagName.toLowerCase())) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    if (r.left < b.x - 1 || r.top < b.y - 1 || r.right > b.x + b.w + 1 || r.bottom > b.y + b.h + 1) continue;
+    if (isBackground(el) || !shown(el)) continue;
+    inside.add(el);
+  }
+  const top = [...inside].filter((el) => { for (let n = el.parentElement; n && n !== root; n = n.parentElement) if (inside.has(n)) return false; return true; });
+  // a pure layout wrapper (no text, background, border or shadow of its own) is replaced by what it holds
+  const out = [];
+  const take = (el) => {
+    const kids = [...el.children].filter((c) => inside.has(c));
+    if (kids.length && !ownLook(el)) kids.forEach(take); else out.push(el);
+  };
+  top.forEach(take);
+  return out;
+}
+function ownLook(el) {
+  if (["img", "svg", "canvas", "video", "picture"].includes(el.tagName.toLowerCase())) return true;
+  if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) return true;
+  const cs = cur.win.getComputedStyle(el);
+  const bg = cs.backgroundColor;
+  if ((bg && bg !== "transparent" && !/rgba\([^)]*,\s*0\)$/.test(bg)) || cs.backgroundImage !== "none") return true;
+  if (cs.boxShadow !== "none") return true;
+  return ["Top", "Right", "Bottom", "Left"].some((k) => parseFloat(cs[`border${k}Width`]) > 0 && cs[`border${k}Style`] !== "none");
+}
+function marqueeTo(p) {
+  const b = { x: Math.min(p.x, drag.p0.x), y: Math.min(p.y, drag.p0.y), w: Math.abs(p.x - drag.p0.x), h: Math.abs(p.y - drag.p0.y) };
+  place($("marquee"), b); $("marquee").hidden = false;
+  drag.hits = marqueeHits(b);
+  $("marks").querySelectorAll(".mark.hit").forEach((n) => n.remove());
+  drag.hits.forEach((el) => mark(rectOf(el), "hit"));
 }
 
 // ---- mouse on the stage ----
@@ -279,6 +328,13 @@ overlay.addEventListener("mousedown", (ev) => {
   const p = stagePt(ev);
   const onHandle = ev.target.dataset && ev.target.dataset.handle;
   const onSel = ev.target.closest && ev.target.closest("#selBox");
+  // drag on the background (or ⌘-drag anywhere) draws a selection box
+  if (!onSel && ev.detail < 2 && (ev.metaKey || ev.ctrlKey || isBackground(pick(p.x, p.y)))) {
+    drag = { mode: "marquee", p0: p, moved: false, add: ev.shiftKey, base: sel && sel.scene === cur.scene && ev.shiftKey ? sel.items.slice() : [] };
+    $("hoverBox").hidden = true;
+    ev.preventDefault();
+    return;
+  }
   if (!onSel || ev.shiftKey || ev.detail >= 2) clickSelect(pick(p.x, p.y), ev);
   if (!sel || ev.shiftKey) return;
   const start = sel.items.map((it) => {
@@ -293,6 +349,7 @@ window.addEventListener("mousemove", (ev) => {
   const p = stagePt(ev), dx = p.x - drag.p0.x, dy = p.y - drag.p0.y;
   if (!drag.moved && Math.hypot(dx, dy) < 3) return;
   drag.moved = true;
+  if (drag.mode === "marquee") return marqueeTo(p);
   for (const s of drag.start) {
     const key = elementKey(sel.scene, s.it.sel);
     const e = draft.elements[key] || (draft.elements[key] = { scene: sel.scene, sel: s.it.sel, label: s.it.label });
@@ -304,6 +361,14 @@ window.addEventListener("mousemove", (ev) => {
 window.addEventListener("mouseup", (ev) => {
   if (!drag) return;
   const d = drag; drag = null;
+  if (d.mode === "marquee") {
+    $("marquee").hidden = true;
+    if (!d.moved) { const p = stagePt(ev); return d.add ? null : clickSelect(pick(p.x, p.y), ev); }
+    const items = d.base.slice();
+    for (const el of d.hits || []) { const it = itemOf(el); if (!items.some((x) => x.sel === it.sel)) items.push(it); }
+    if (d.hits && d.hits.length) toast(`框選了 ${d.hits.length} 個元件${items.length > 1 ? " · ⌘G 存成群組" : ""}`);
+    return setSel(items.length ? { scene: cur.scene, items, group: null } : null);
+  }
   if (d.moved) return editItems(() => {});
   if (d.reselect) { const p = stagePt(ev); clickSelect(pick(p.x, p.y), ev); }
 });
@@ -311,10 +376,13 @@ overlay.addEventListener("contextmenu", (ev) => {
   ev.preventDefault();
   if (!cur.doc) return;
   const p = stagePt(ev), el = pick(p.x, p.y);
-  if (!el || !isSelected(el)) clickSelect(el, ev);
+  if (!el || el === rootEl()) { setSel(null); return showMenu(ev.clientX, ev.clientY, [["對整頁下 prompt…（P）", scenePrompt]]); }
+  if (!isSelected(el)) clickSelect(el, ev);
   if (!sel) return;
   const frozen = allSel((e) => !!e.freeze), hidden = allSel((e) => !!e.hidden), many = sel.items.length > 1;
   showMenu(ev.clientX, ev.clientY, [
+    ["對整頁下 prompt…（P）", scenePrompt],
+    "-",
     [frozen ? "恢復動畫" : "關閉動畫（固定成目前的樣子）", () => (frozen ? updateEl({ freeze: null }) : freezeNow())],
     [hidden ? "取消隱藏" : "隱藏", () => updateEl({ hidden: !hidden })],
     ["輸入 prompt…（換特效、改動畫…）", () => promptDialog()],
@@ -367,13 +435,18 @@ function closeModal() { if (ended) return; const m = $("modal"); m.hidden = true
 $("modal").addEventListener("mousedown", (ev) => { if (ev.target.id === "modal") closeModal(); });
 
 const selLabel = () => (sel.group ? `群組「${groupById(sel.group).name}」（${sel.items.length} 個元件）` : sel.items.length > 1 ? `${sel.items.length} 個元件：${sel.items.map((x) => x.label).join("、")}` : sel.items[0].label);
-function promptDialog(existing) {
-  const target = existing || (sel && { scene: sel.scene, sels: sel.items.map((x) => x.sel), label: selLabel(), group: sel.group ? groupById(sel.group).name : null, t: T });
+function scenePrompt() {
+  const sc = sceneAt(T);
+  promptDialog(null, { scene: sc.id, sels: [":root"], label: `整頁：${titleOf(sc.id)}`, group: null, whole: true, t: T });
+}
+function promptDialog(existing, target0) {
+  const target = existing || target0 || (sel && { scene: sel.scene, sels: sel.items.map((x) => x.sel), label: selLabel(), group: sel.group ? groupById(sel.group).name : null, t: T });
   if (!target) return;
-  const d = modal(`<h4>${existing ? "修改" : "新增"} prompt</h4>
+  const whole = !!target.whole;
+  const d = modal(`<h4>${existing ? "修改" : "新增"}${whole ? "整頁 " : " "}prompt</h4>
     <div class="muted small">${esc(target.label)}<br/>場景 ${esc(target.scene)} · ${fmt(existing ? existing.t : T)}</div>
-    <textarea id="pText" placeholder="例如：這個改成從左邊滑入；打字效果改成淡入；這段動畫拿掉，直接顯示">${esc(existing ? existing.text : "")}</textarea>
-    <div class="muted small">按「執行」後，終端機裡的 agent 會讀這段話去改這些元件的 HTML / 動畫。</div>
+    <textarea id="pText" placeholder="${whole ? "例如：整頁改成左右兩欄；背景換成淺色；標題放大、其他縮小；這頁的動畫都改成依序淡入" : "例如：這個改成從左邊滑入；打字效果改成淡入；這段動畫拿掉，直接顯示"}">${esc(existing ? existing.text : "")}</textarea>
+    <div class="muted small">${whole ? "按「執行」後，終端機裡的 agent 會照這段話改整個場景：版面、風格、內容和動畫都可以。" : "按「執行」後，終端機裡的 agent 會讀這段話去改這些元件的 HTML / 動畫。"}</div>
     <div class="acts">${existing ? '<button id="pDel" class="danger">刪除</button>' : ""}<button id="pCancel">取消</button><button id="pOk" class="primary" style="width:auto">儲存</button></div>`);
   const ta = d.querySelector("#pText");
   ta.focus();
@@ -383,7 +456,7 @@ function promptDialog(existing) {
     const text = ta.value.trim();
     if (!text) return;
     if (existing) existing.text = text;
-    else draft.prompts.push({ id: Date.now().toString(36), scene: target.scene, sel: target.sels[0], sels: target.sels, label: target.label, group: target.group, t: +T.toFixed(3), text });
+    else draft.prompts.push({ id: Date.now().toString(36), scene: target.scene, sel: target.sels[0], sels: target.sels, label: target.label, group: target.group, whole: whole || undefined, t: +T.toFixed(3), text });
     closeModal(); changed();
   };
   ta.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) d.querySelector("#pOk").click(); });
@@ -404,7 +477,7 @@ const curRange = () => { const sc = sceneAt(T); return [sc.start, sceneEnd(sc)];
 const pct = (t) => { const [a, b] = curRange(); return `${((t - a) / (b - a)) * 100}%`; };
 const timeAtX = (x) => { const r = $("track").getBoundingClientRect(), [a, b] = curRange(); return a + clamp((x - r.left) / r.width, 0, 1) * (b - a); };
 function sceneHasChanges(id) {
-  return Object.values(draft.elements).some((e) => e.scene === id) || draft.prompts.some((p) => p.scene === id) || !!draft.stops[id] || !!draft.splits[id] || !!draft.notes[id];
+  return outlineTouches(id) || Object.values(draft.elements).some((e) => e.scene === id) || draft.prompts.some((p) => p.scene === id) || !!draft.stops[id] || !!draft.splits[id] || !!draft.notes[id];
 }
 function renderTimeline() {
   if (!proj) return;
@@ -415,8 +488,8 @@ function renderTimeline() {
     const d = document.createElement("div");
     d.className = "scene" + (sc.id === sc0.id ? " cur" : "") + (sceneHasChanges(sc.id) ? " edited" : "");
     d.style.left = pctAll(sc.start); d.style.width = pctAll(sc.dur);
-    d.textContent = sc.id; d.dataset.id = sc.id;
-    d.title = `${sc.id} · ${fmt(sc.start)}–${fmt(sceneEnd(sc))} · ${stopsOf(sc).length} 步${sceneHasChanges(sc.id) ? " · 有修改" : ""}`;
+    d.textContent = titleOf(sc.id); d.dataset.id = sc.id;
+    d.title = `${titleOf(sc.id)}${titleOf(sc.id) !== sc.id ? ` (${sc.id})` : ""} · ${fmt(sc.start)}–${fmt(sceneEnd(sc))} · ${stopsOf(sc).length} 步${sceneHasChanges(sc.id) ? " · 有修改" : ""}`;
     d.onclick = () => seek(sc.id === sc0.id ? T : sc.start);
     sr.appendChild(d);
   }
@@ -445,7 +518,8 @@ function renderTimeline() {
 function renderTransport() {
   $("time").textContent = `${fmt(T)} / ${fmt(TOTAL)}`;
   const sc = sceneAt(T);
-  $("sceneName").textContent = `場景 ${sc.id} · 第 ${stepIndex(sc) + 1}/${stopsOf(sc).length} 步`;
+  const wp = draft.prompts.filter((p) => p.whole && p.scene === sc.id).length;
+  $("sceneName").innerHTML = `<b>${esc(titleOf(sc.id))}</b> · 第 ${stepIndex(sc) + 1}/${stopsOf(sc).length} 步${wp ? ` <span class="pchip">${wp} 個整頁 prompt</span>` : ""}`;
   $("playhead").style.left = pct(T);
   const ovh = $("ovHead"); if (ovh) ovh.style.left = pctAll(T);
   document.querySelectorAll("#stopsRow .stop").forEach((d) => d.classList.toggle("cur", Math.abs(+d.dataset.t - T) < 0.02));
@@ -514,7 +588,7 @@ $("nextScene").onclick = () => jumpScene(1);
 $("play").onclick = () => togglePlay();
 async function togglePlay() {
   playing = !playing;
-  $("play").textContent = playing ? "❚❚" : "▶";
+  $("play").innerHTML = icon(playing ? "pause" : "play");
   let last = performance.now();
   while (playing) {
     await new Promise((r) => requestAnimationFrame(r));
@@ -525,14 +599,17 @@ async function togglePlay() {
     await seek(T + dt);
     if (cur.scene !== before) last = performance.now();
   }
-  $("play").textContent = "▶";
+  $("play").innerHTML = icon("play");
 }
 window.addEventListener("keydown", (ev) => {
   if (ev.target.closest("input, textarea") || !$("modal").hidden) { if (ev.key === "Escape") closeModal(); return; }
+  if ((ev.key === "1" || ev.key === "2") && !ev.metaKey && !ev.ctrlKey && !ev.altKey) return setMode(ev.key === "1" ? "stage" : "outline");
+  if (mode !== "stage") return;
   if (ev.key === "ArrowRight") { ev.preventDefault(); ev.shiftKey ? jumpScene(1) : jumpStop(1); }
   else if (ev.key === "ArrowLeft") { ev.preventDefault(); ev.shiftKey ? jumpScene(-1) : jumpStop(-1); }
   else if (ev.key === " ") { ev.preventDefault(); togglePlay(); }
   else if (ev.key === "Escape") { setSel(null); hideMenu(); }
+  else if ((ev.key === "p" || ev.key === "P") && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); scenePrompt(); }
   else if ((ev.key === "g" || ev.key === "G") && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); ev.shiftKey ? ungroup() : makeGroup(); }
 });
 
@@ -570,6 +647,7 @@ $("grpName").addEventListener("input", () => { const g = sel && groupById(sel.gr
 $("btnParent").onclick = selectParent;
 $("btnGroup").onclick = () => (sel && sel.group ? ungroup() : makeGroup());
 $("btnPrompt").onclick = () => promptDialog();
+$("scenePromptBtn").onclick = scenePrompt;
 $("btnReset").onclick = resetSel;
 
 function stepIndex(sc) {
@@ -580,7 +658,7 @@ function stepIndex(sc) {
 function renderNotes() {
   const sc = sceneAt(T);
   notesScene = sc.id;
-  $("notesScene").textContent = sc.id;
+  $("notesScene").textContent = titleOf(sc.id);
   const box = $("notesList");
   box.innerHTML = "";
   stopsOf(sc).forEach((t, i) => {
@@ -612,19 +690,26 @@ function renderChanges() {
     rows.push({ kind: kinds, cls: "", text: `${e.scene} · ${e.label || e.sel}`, go: () => goItems(e.scene, [e]), del: () => { delete draft.elements[elementKey(e.scene, e.sel)]; changed(); } });
   }
   draft.prompts.forEach((p, i) => rows.push({ kind: `P${i + 1} prompt`, cls: "prompt", text: `${p.scene} · ${p.label}：${p.text}`,
-    go: () => goItems(p.scene, (p.sels || [p.sel]).map((s) => ({ sel: s, label: s })), p.t), edit: () => promptDialog(p),
+    go: () => (p.whole ? (setMode("stage"), seek(p.t)) : goItems(p.scene, (p.sels || [p.sel]).map((s) => ({ sel: s, label: s })), p.t)), edit: () => promptDialog(p),
     del: () => { draft.prompts.splice(i, 1); changed(); } }));
+  const od = outlineDiff(proj.outline, draft.outline);
+  if (od.count) {
+    const parts = [od.story ? "故事" : "", od.added.length ? `新增 ${od.added.length}` : "", od.removed.length ? `刪除 ${od.removed.length}` : "",
+      od.changed.length ? `改 ${od.changed.length} 個場景` : "", od.reordered ? "順序" : ""].filter(Boolean).join("、");
+    rows.unshift({ kind: "大綱", cls: "outline", text: `${od.count} 處：${parts}`, go: () => setMode("outline"), del: resetOutline });
+  }
   for (const sc of proj.scenes) {
     if (draft.stops[sc.id]) rows.push({ kind: "停點", cls: "", text: `${sc.id}：${stopsOf(sc).length} 個停點`, go: () => seek(stopsOf(sc)[0]), del: () => { delete draft.stops[sc.id]; changed(); } });
     if (draft.splits[sc.id]) rows.push({ kind: "分頁", cls: "", text: `${sc.id}：從第 ${draft.splits[sc.id].map((k) => k + 1).join("、") || "—"} 步換頁`, go: () => seek(sc.start), del: () => { delete draft.splits[sc.id]; changed(); } });
     if (draft.notes[sc.id] && draft.notes[sc.id].some((n, i) => n != null && n !== ((proj.notes[sc.id] || [])[i] || "")))
       rows.push({ kind: "備註", cls: "", text: `${sc.id}`, go: () => seek(stopsOf(sc)[0]), del: () => { delete draft.notes[sc.id]; changed(); } });
   }
-  box.innerHTML = rows.length ? "" : '<div class="muted small">還沒有修改。</div>';
+  box.innerHTML = rows.length ? "" : '<div class="empty">還沒有修改。在畫面上調整元件，或到「大綱」改故事。</div>';
+  $("changesCount").hidden = !rows.length; $("changesCount").textContent = rows.length;
   for (const r of rows) {
     const d = document.createElement("div");
     d.className = "change";
-    d.innerHTML = `<span class="kind ${r.cls}">${esc(r.kind)}</span><span class="what">${esc(r.text)}</span>${r.edit ? '<button title="修改">✎</button>' : ""}<button title="移除" class="danger">×</button>`;
+    d.innerHTML = `<span class="kind ${r.cls}">${esc(r.kind)}</span><span class="what" title="${esc(r.text)}">${esc(r.text)}</span>${r.edit ? `<button class="ghost" title="修改" aria-label="修改">${icon("pencil", 14)}</button>` : ""}<button title="移除" aria-label="移除" class="ghost danger">${icon("x", 14)}</button>`;
     d.querySelector(".what").onclick = r.go;
     const bs = d.querySelectorAll("button");
     if (r.edit) bs[0].onclick = r.edit;
@@ -653,35 +738,35 @@ function renderRuns() {
     d.className = "run" + (r.id === draft.base ? " base" : "");
     const stateTxt = { queued: "排隊中", claimed: "agent 已接手", working: "處理中", done: "完成", failed: "失敗" }[r.state] || r.state;
     d.innerHTML = `<div class="h"><span class="id">${r.id}</span><span class="badge ${r.state}">${active ? '<span class="spin"></span> ' : ""}${stateTxt}</span>
-        <span class="muted small">${r.base ? `基於 ${r.base}` : "原始專案"}</span><span class="spacer"></span>${r.id === draft.base ? '<span class="small" style="color:var(--acc)">編輯中</span>' : ""}</div>
+        <span class="muted small">${r.base ? `基於 ${r.base}` : "原始專案"}</span><span class="spacer"></span>${r.id === draft.base ? '<span class="editing">編輯中</span>' : ""}</div>
       ${r.note ? `<div class="small">${esc(r.note)}</div>` : ""}
-      ${r.id !== "v000" ? `<div class="small muted">${r.edits} 個元件修改 · ${r.prompts} 個 prompt</div>` : ""}
+      ${r.id !== "v000" ? `<div class="small muted">${r.edits} 個元件修改 · ${r.prompts} 個 prompt${r.outline ? " · 大綱修改" : ""}</div>` : ""}
       ${active ? `<div class="step">${esc(r.step || "")}</div>` : ""}
       ${r.state === "failed" && r.error ? `<div class="err">${esc(r.error)}</div>` : ""}
       ${r.log && r.log.length > 1 ? `<details><summary>紀錄</summary><div>${r.log.map((l) => `${l.t.slice(11, 19)} ${esc(l.msg)}`).join("\n")}</div></details>` : ""}
       <div class="acts"></div>`;
     const acts = d.querySelector(".acts");
-    if (r.outputs.video) { const b = document.createElement("button"); b.textContent = "▶ 影片"; b.onclick = () => showVideo(r); acts.appendChild(b); }
-    if (r.outputs.pptx) { const a = document.createElement("a"); a.href = r.outputs.pptx; a.innerHTML = "<button>⬇ pptx</button>"; acts.appendChild(a); }
+    if (r.outputs.video) { const b = document.createElement("button"); b.innerHTML = `${icon("film", 14)}影片`; b.onclick = () => showVideo(r); acts.appendChild(b); }
+    if (r.outputs.pptx) { const a = document.createElement("a"); a.href = r.outputs.pptx; a.innerHTML = `<button>${icon("download", 14)}pptx</button>`; acts.appendChild(a); }
     if (!active && r.id !== draft.base && r.state !== "queued") {
       const b = document.createElement("button"); b.textContent = "載入此版繼續編輯"; b.onclick = () => loadVersion(r.id); acts.appendChild(b);
     }
     box.appendChild(d);
   }
   $("runBtn").disabled = S.busy;
-  $("runBtn").textContent = S.busy ? "處理中…" : "▶ 執行";
+  $("runBtn").innerHTML = S.busy ? '<span class="spin"></span>處理中…' : `${icon("run")}執行`;
   const ag = $("agentState");
   ag.className = "agent " + (S.agentWaiting ? "on" : "off");
-  ag.textContent = S.agentWaiting ? "● agent 等待中" : S.busy ? "● agent 處理中" : "○ agent 沒在等待";
+  ag.textContent = S.agentWaiting ? "agent 等待中" : S.busy ? "agent 處理中" : "agent 沒在等待";
   ag.title = S.agentWaiting || S.busy ? "" : "終端機裡的 agent 目前沒有在等這個頁面。按「執行」後，到終端機請它繼續（例如輸入：繼續 brag-studio）。";
   if (S.busy) ag.className = "agent on";
 }
 function showVideo(r) {
   const d = modal(`<h4>${r.id}${r.note ? " · " + esc(r.note) : ""}</h4><video src="${r.outputs.video}" controls autoplay></video>
-    <div class="acts">${r.outputs.pptx ? `<a href="${r.outputs.pptx}"><button>⬇ pptx</button></a>` : ""}<button id="vClose">關閉</button></div>`, true);
+    <div class="acts">${r.outputs.pptx ? `<a href="${r.outputs.pptx}"><button>${icon("download", 14)}pptx</button></a>` : ""}<button id="vClose">關閉</button></div>`, true);
   d.querySelector("#vClose").onclick = closeModal;
 }
-const dirty = () => Object.keys(draft.elements).length || Object.keys(draft.groups || {}).length || draft.prompts.length || Object.keys(draft.stops).length || Object.keys(draft.notes).length;
+const dirty = () => !!draft.outline || Object.keys(draft.elements).length || Object.keys(draft.groups || {}).length || draft.prompts.length || Object.keys(draft.stops).length || Object.keys(draft.notes).length;
 async function loadVersion(id) {
   if (dirty() && !confirm(`載入 ${id} 會用那一版的設定取代目前的修改，確定嗎？`)) return;
   S = await api("/api/load", { method: "POST", body: { id } });
@@ -699,7 +784,7 @@ $("runBtn").onclick = async () => {
   $("runNote").value = "";
   const id = S.runList[S.runList.length - 1].id;
   toast(S.agentWaiting ? `已送出 ${id}，agent 會接手` : `已送出 ${id}。agent 目前沒在等待：到終端機請它繼續`, 5000);
-  changed(); renderBanner();
+  changed(); renderBanner(); renderOutline();
 };
 $("quitBtn").onclick = async () => {
   if (S && S.busy && !confirm("還有版本在處理中，確定要結束嗎？（處理中的工作會留在終端機的 agent 那邊）")) return;
@@ -727,7 +812,7 @@ async function switchBase() {
   cur.scene = null;
   lastScene = null;
   await seek(Math.min(T, TOTAL - 0.01));
-  renderSide();
+  renderSide(); renderOutline();
 }
 async function poll() {
   while (!ended) {
@@ -741,8 +826,8 @@ async function poll() {
       await switchBase();
       toast(`${draft.base} 完成，已載入新版本`, 5000);
     } else if (prev && s.draft.pendingRun !== draft.pendingRun) { // a run failed: its prompts came back
-      draft.pendingRun = s.draft.pendingRun; draft.prompts = s.draft.prompts;
-      changed();
+      draft.pendingRun = s.draft.pendingRun; draft.prompts = s.draft.prompts; draft.outline = s.draft.outline;
+      changed(); renderOutline();
       const f = s.runList.find((r) => r.state === "failed" && !prev.runList.find((x) => x.id === r.id && x.state === "failed"));
       if (f) toast(`${f.id} 失敗：${(f.error || "").split("\n")[0]}`, 7000);
     }
@@ -752,10 +837,305 @@ async function poll() {
 // closing / reloading the tab: tell the server, so the waiting agent can stop instead of waiting forever
 window.addEventListener("pagehide", () => { if (!ended) navigator.sendBeacon("/api/bye", "{}"); });
 
+// ================= outline =================
+// The outline: the story (a direction note + the plan's items) and one card per scene, with a rail listing the
+// scenes. Editing it never touches the stage preview: on 執行 the agent rewrites, adds, removes and reorders scenes
+// to match it (see wait.mjs).
+let mode = "stage";
+function setMode(m) {
+  mode = m;
+  document.body.className = `mode-${m}`;
+  $("tabStage").setAttribute("aria-selected", m === "stage");
+  $("tabOutline").setAttribute("aria-selected", m === "outline");
+  localStorage.setItem("brag-studio-mode", m);
+  playing = false;
+  if (m === "stage") { fit(); drawBoxes(); } else { renderOutline(); }
+}
+$("tabStage").onclick = () => setMode("stage");
+$("tabOutline").onclick = () => setMode("outline");
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const olWork = () => draft.outline || proj.outline;
+const isNewCard = (s) => !proj.outline.scenes.some((b) => b.key === s.key);
+const card = (ol, key) => ol.scenes.find((x) => x.key === key);
+const SCENE_FIELDS = ["title", "visual", "voice", "dur"];
+function titleOf(id) {
+  const s = proj && proj.outline && olWork().scenes.find((x) => x.id === id);
+  return (s && s.title) || id;
+}
+function outlineTouches(id) {
+  if (!draft.outline) return false;
+  const s = draft.outline.scenes.find((x) => x.id === id);
+  return !!s && (s.cut || SCENE_FIELDS.some((f) => fieldChanged(proj.outline, s, f)));
+}
+const cardChanged = (s) => !s.cut && !isNewCard(s) && SCENE_FIELDS.some((f) => fieldChanged(proj.outline, s, f));
+// a draft saved before the story became a list of items: start its story from the base
+function fixDraftOutline() {
+  if (draft.outline && !Array.isArray(draft.outline.story)) draft.outline.story = clone(proj.outline.story);
+}
+// change the outline; it is dropped from the draft again when it ends up equal to the base
+function editOutline(fn) {
+  if (!draft.outline) draft.outline = clone(proj.outline);
+  fn(draft.outline);
+  if (!outlineDiff(proj.outline, draft.outline).count) draft.outline = null;
+  save(); renderChanges(); renderTimeline(); outlineStatus();
+}
+function resetOutline() {
+  if (!draft.outline) return;
+  draft.outline = null;
+  changed(); renderOutline();
+  toast("大綱已還原成這一版的樣子");
+}
+
+// textareas grow with their text (CSS field-sizing where the browser has it)
+const GROWS = typeof CSS !== "undefined" && CSS.supports && CSS.supports("field-sizing", "content");
+function grow(ta) { if (GROWS || !ta.offsetParent) return; ta.style.height = "auto"; ta.style.height = `${Math.min(360, ta.scrollHeight + 2)}px`; }
+function growAll() { if (!GROWS) $("outlineView").querySelectorAll("textarea.grow").forEach(grow); }
+function textBox(value, { placeholder = "", cls = "", aria = "" } = {}) {
+  const ta = document.createElement("textarea");
+  ta.className = `grow ${cls}`.trim(); ta.rows = 1; ta.value = value || ""; ta.placeholder = placeholder;
+  if (aria) ta.setAttribute("aria-label", aria);
+  ta.addEventListener("input", () => grow(ta));
+  return ta;
+}
+
+function outlineStatus() {
+  const o = olWork(), od = outlineDiff(proj.outline, draft.outline);
+  const live = o.scenes.filter((s) => !s.cut);
+  const total = live.reduce((a, s) => a + (+s.dur || 0), 0), base = proj.outline.scenes.reduce((a, s) => a + (+s.dur || 0), 0);
+  $("olSummary").textContent = `${live.length} 個場景 · ${fmt(total)}${Math.abs(total - base) > 0.05 ? `（原本 ${fmt(base)}）` : ""}${od.count ? ` · ${od.count} 處修改` : ""}`;
+  $("olReset").disabled = !draft.outline;
+  $("outlineCount").hidden = !od.count; $("outlineCount").textContent = od.count;
+  // story marks
+  const items = storyOf(o);
+  const dirI = items.findIndex((x) => x.kind === "direction");
+  const ch = (i) => !!draft.outline && storyItemChanged(proj.outline, draft.outline, i);
+  $("olStoryBox").querySelector(".story-dir .chg").hidden = !ch(dirI);
+  const planCh = items.some((x, i) => i !== dirI && ch(i));
+  $("olPlanMark").hidden = !planCh;
+  $("olStoryMark").hidden = !(ch(dirI) || planCh);
+  $("olStoryItems").querySelectorAll("[data-i]").forEach((n) => n.classList.toggle("chgd", ch(+n.dataset.i)));
+  // rail + cards: numbers, times and marks follow the new order and lengths
+  let t = 0, n = 0;
+  for (const s of o.scenes) {
+    const li = $("olList").querySelector(`.card[data-key="${CSS.escape(s.key)}"]`);
+    const ri = $("olRail").querySelector(`.rail-item[data-key="${CSS.escape(s.key)}"]`);
+    const d = +s.dur || 0;
+    if (ri) {
+      ri.classList.toggle("changed", cardChanged(s));
+      ri.querySelector(".t").textContent = s.title || "（未命名）";
+      ri.querySelector(".d").textContent = fmtDur(d);
+    }
+    if (li) {
+      if (!s.cut) { const r = li.querySelector(".c-range"); if (r) r.textContent = `${fmt(t)}–${fmt(t + d)}`; }
+      markCard(li, s);
+    }
+    if (!s.cut) { t += d; n++; }
+  }
+}
+const fmtDur = (d) => (d >= 60 ? `${Math.floor(d / 60)}:${String(Math.round(d % 60)).padStart(2, "0")}` : `${d.toFixed(d < 10 ? 1 : 0)}s`);
+function markCard(li, s) {
+  const isNew = isNewCard(s);
+  const ch = (f) => !isNew && !s.cut && fieldChanged(proj.outline, s, f);
+  li.classList.toggle("changed", cardChanged(s));
+  li.querySelectorAll("textarea[data-f]").forEach((ta) => {
+    ta.classList.toggle("chgd", ch(ta.dataset.f));
+    ta.closest("label").querySelector(".chg").hidden = !ch(ta.dataset.f);
+  });
+  const d = li.querySelector(".c-dur"); if (d) d.classList.toggle("chgd", ch("dur"));
+}
+
+function renderStory() {
+  const items = storyOf(olWork());
+  const box = $("olStoryItems");
+  const dir = $("olDirection"), dirI = items.findIndex((x) => x.kind === "direction");
+  if (document.activeElement !== dir) dir.value = dirI >= 0 ? items[dirI].text : "";
+  if (box.contains(document.activeElement)) return; // do not rebuild under the cursor
+  box.innerHTML = "";
+  let group = null, count = 0;
+  items.forEach((it, i) => {
+    if (it.kind === "direction") return;
+    count++;
+    if (it.group !== group) {
+      group = it.group;
+      if (group) { const g = document.createElement("div"); g.className = "grp"; g.textContent = group; box.appendChild(g); }
+    }
+    const solo = it.label === it.group; // a whole section of text: no label of its own
+    if (!solo) { const k = document.createElement("div"); k.className = "k"; k.dataset.i = i; k.textContent = it.label; box.appendChild(k); }
+    const ta = textBox(it.text, { cls: solo ? "wide" : "", aria: it.label });
+    ta.addEventListener("input", () => editOutline((ol) => { ol.story[i].text = ta.value; }));
+    box.appendChild(ta);
+  });
+  $("olPlanCount").textContent = count ? `${count} 項` : "";
+  $("olPlanBox").hidden = !count;
+  $("olPlan").textContent = proj.plan ? `讀自 ${proj.plan}；執行後每個版本記在自己的 studio-outline.json。` : "沒有找到 brag-plan.md，請在上面寫下想怎麼改。";
+}
+
+function renderOutline() {
+  if (!proj || !proj.outline) return;
+  fixDraftOutline();
+  const o = olWork();
+  renderStory();
+  const list = $("olList"), rail = $("olRail");
+  list.innerHTML = ""; rail.innerHTML = "";
+  list.appendChild(insRow(0));
+  let n = 0;
+  o.scenes.forEach((s, i) => {
+    const isNew = isNewCard(s);
+    const num = s.cut ? "–" : ++n;
+    // rail line
+    const ri = document.createElement("li");
+    ri.className = "rail-item" + (s.cut ? " cut" : "") + (isNew ? " new" : "");
+    ri.dataset.key = s.key;
+    ri.draggable = !s.cut;
+    ri.title = s.cut ? "執行後會移除" : "點一下跳到這個場景 · 拖曳調整順序";
+    ri.innerHTML = `<span class="grip">${icon("grip", 14)}</span><span class="n">${num}</span><span class="t"></span><span class="d"></span><span class="dot"></span>`;
+    ri.onclick = () => goCard(s.key);
+    reorderable(ri, s.key);
+    rail.appendChild(ri);
+    // card
+    const li = document.createElement("li");
+    li.className = "card" + (s.cut ? " cut" : "") + (isNew ? " new" : "");
+    li.dataset.key = s.key;
+    li.innerHTML = `
+      <div class="c-top">
+        <span class="c-num">${num}</span>
+        <input class="c-title" type="text" aria-label="場景標題" placeholder="場景標題" ${s.cut ? "disabled" : ""} />
+        <div class="c-meta">
+          ${isNew ? `<span class="tag new">${s.from ? `複製自 ${esc(s.from)}` : "新場景"}</span>` : `<span class="tag">${esc(s.id)}</span>`}
+          ${s.cut ? "<span>執行後會移除</span>" : `<span class="c-range"></span>
+          <label class="c-dur"><input type="number" min="0.5" step="0.1" data-f="dur" aria-label="長度（秒）" />秒</label>`}
+        </div>
+        <div class="c-acts">${s.cut ? `<button class="restore" data-a="restore">${icon("undo", 14)}復原</button>` : `
+          ${s.id ? `<button data-a="open" title="在畫面中看這個場景" aria-label="在畫面中看這個場景">${icon("open", 15)}</button>` : ""}
+          <button data-a="dup" title="複製這個場景" aria-label="複製這個場景">${icon("copy", 15)}</button>
+          <button data-a="del" class="danger" title="刪除這個場景" aria-label="刪除這個場景">${icon("trash", 15)}</button>`}</div>
+      </div>
+      <div class="c-fields">
+        <label><span class="field-label">畫面內容 <span class="chg" hidden>已修改</span></span></label>
+        <label><span class="field-label">旁白 / 講稿 <span class="chg" hidden>已修改</span></span></label>
+      </div>`;
+    const title = li.querySelector(".c-title");
+    title.value = s.title || "";
+    title.addEventListener("input", () => editOutline((ol) => { card(ol, s.key).title = title.value; }));
+    const [lv, lo] = li.querySelectorAll(".c-fields label");
+    for (const [lab, f, ph] of [[lv, "visual", "畫面上出現什麼：標題、卡片、數字、示範的操作…"], [lo, "voice", "這一段要說的話"]]) {
+      const ta = textBox(s[f], { placeholder: ph });
+      ta.dataset.f = f;
+      ta.addEventListener("input", () => editOutline((ol) => { card(ol, s.key)[f] = ta.value; }));
+      lab.appendChild(ta);
+    }
+    const dur = li.querySelector('input[data-f="dur"]');
+    if (dur) {
+      dur.value = (+s.dur || 0).toFixed(1);
+      dur.addEventListener("input", () => { const v = parseFloat(dur.value); if (v > 0) editOutline((ol) => { card(ol, s.key).dur = +v.toFixed(2); }); });
+    }
+    li.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => cardAction(b.dataset.a, s.key)));
+    list.appendChild(li);
+    list.appendChild(insRow(i + 1));
+  });
+  outlineStatus();
+  requestAnimationFrame(() => { growAll(); trackCurrent(); });
+}
+function insRow(at) {
+  const li = document.createElement("li");
+  li.className = "ins";
+  li.innerHTML = `<button>${icon("plus", 12)}在這裡插入場景</button>`;
+  li.querySelector("button").onclick = () => addScene(at);
+  return li;
+}
+function goCard(key, focus) {
+  const c = $("olList").querySelector(`.card[data-key="${CSS.escape(key)}"]`);
+  if (!c) return;
+  c.scrollIntoView({ block: "start" });
+  c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 700);
+  if (focus) { const t = c.querySelector(".c-title"); t.focus({ preventScroll: true }); t.select(); }
+}
+function addScene(at, from) {
+  const key = "new-" + Date.now().toString(36);
+  editOutline((ol) => ol.scenes.splice(at, 0, from
+    ? { key, id: null, from: from.id || from.from || null, title: `${from.title}（複本）`, visual: from.visual, voice: from.voice, dur: from.dur }
+    : { key, id: null, title: "新場景", visual: "", voice: "", dur: 8 }));
+  renderOutline();
+  goCard(key, true);
+}
+function cardAction(a, key) {
+  const s = card(olWork(), key);
+  if (!s) return;
+  if (a === "open") { setMode("stage"); const sc = sceneById(s.id); if (sc) seek(sc.start); return; }
+  if (a === "dup") return addScene(olWork().scenes.indexOf(s) + 1, s);
+  if (a === "del") {
+    if (isNewCard(s)) editOutline((ol) => ol.scenes.splice(ol.scenes.findIndex((x) => x.key === key), 1));
+    else { editOutline((ol) => { card(ol, key).cut = true; }); toast(`「${s.title}」執行後會移除；按「復原」可以拿回來`); }
+  }
+  if (a === "restore") editOutline((ol) => { delete card(ol, key).cut; });
+  const y = $("olMain").scrollTop;
+  renderOutline();
+  $("olMain").scrollTop = y;
+}
+
+// reorder by dragging a line of the rail
+let dragKey = null;
+function clearDrop() { $("olRail").querySelectorAll(".drop-before, .drop-after").forEach((n) => n.classList.remove("drop-before", "drop-after")); }
+function reorderable(el, key) {
+  el.addEventListener("dragstart", (ev) => { dragKey = key; el.classList.add("dragging"); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", key); });
+  el.addEventListener("dragend", () => { dragKey = null; el.classList.remove("dragging"); clearDrop(); });
+}
+function dropAt(ev) {
+  const li = ev.target.closest && ev.target.closest(".rail-item");
+  if (!li || li.dataset.key === dragKey) return null;
+  const r = li.getBoundingClientRect();
+  return { li, after: ev.clientY > r.top + r.height / 2 };
+}
+$("olRail").addEventListener("dragover", (ev) => {
+  if (!dragKey) return;
+  ev.preventDefault();
+  clearDrop();
+  const d = dropAt(ev);
+  if (d) d.li.classList.add(d.after ? "drop-after" : "drop-before");
+});
+$("olRail").addEventListener("drop", (ev) => {
+  if (!dragKey) return;
+  ev.preventDefault();
+  const d = dropAt(ev), key = dragKey;
+  clearDrop();
+  if (!d) return;
+  editOutline((ol) => {
+    const [m] = ol.scenes.splice(ol.scenes.findIndex((x) => x.key === key), 1);
+    let to = ol.scenes.findIndex((x) => x.key === d.li.dataset.key);
+    if (d.after) to++;
+    ol.scenes.splice(to, 0, m);
+  });
+  const y = $("olMain").scrollTop;
+  renderOutline();
+  $("olMain").scrollTop = y;
+});
+
+// the rail highlights the card at the top of the main column
+function trackCurrent() {
+  const main = $("olMain"), top = main.getBoundingClientRect().top + 40;
+  let curKey = null;
+  for (const c of main.querySelectorAll(".card")) { if (c.getBoundingClientRect().top <= top) curKey = c.dataset.key; else break; }
+  const storyOn = !curKey || $("olStoryBox").getBoundingClientRect().bottom > top;
+  $("railStory").classList.toggle("on", storyOn);
+  $("olRail").querySelectorAll(".rail-item").forEach((r) => r.classList.toggle("on", !storyOn && r.dataset.key === curKey));
+}
+$("olMain").addEventListener("scroll", () => requestAnimationFrame(trackCurrent), { passive: true });
+$("railStory").onclick = () => $("olMain").scrollTo({ top: 0 });
+$("olDirection").addEventListener("input", () => editOutline((ol) => { const d = ol.story.find((x) => x.kind === "direction"); if (d) d.text = $("olDirection").value; }));
+$("olDirection").classList.add("grow");
+$("olDirection").addEventListener("input", () => grow($("olDirection")));
+$("olPlanBox").addEventListener("toggle", () => { localStorage.setItem("brag-studio-plan-open", $("olPlanBox").open ? "1" : ""); growAll(); });
+$("olPlanBox").open = !!localStorage.getItem("brag-studio-plan-open");
+$("olAddEnd").onclick = () => addScene(olWork().scenes.length);
+$("olReset").onclick = () => { if (confirm("把大綱還原成這一版的樣子？大綱上的修改都會丟掉。")) resetOutline(); };
+
 // ================= start =================
 (async () => {
+  paintIcons();
   S = await api("/api/state");
   draft = S.draft;
+  setMode(localStorage.getItem("brag-studio-mode") === "outline" ? "outline" : "stage");
   fit();
   await switchBase();
   renderBanner();

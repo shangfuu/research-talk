@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, readJSON, writeJSON, findRuns, runIds, setStatus, copyDir, readProject, scenePage, loadPuppeteer, findChrome, HERE, pidAlive, studioFiles } from "./lib.mjs";
 import { fullSelector } from "../ui/edits-css.js";
+import { outlineDiff, FIELDS } from "../ui/outline.js";
 
 const args = parseArgs(process.argv.slice(2));
 const RUNS = findRuns(args);
@@ -115,7 +116,7 @@ if (prompts.length && fresh) {
         if (!sc) continue;
         const file = path.join(project, `.studio-shot-${p.scene}.html`);
         const outline = sels(p).map((x) => fullSelector(p.scene, x)).join(", ");
-        fs.writeFileSync(file, scenePage(proj, p.scene, { head: `<style>${outline} { outline: 6px solid #ff2d55 !important; outline-offset: 4px; }</style>` }));
+        fs.writeFileSync(file, scenePage(proj, p.scene, { head: p.whole ? "" : `<style>${outline} { outline: 6px solid #ff2d55 !important; outline-offset: 4px; }</style>` }));
         const page = await browser.newPage();
         try {
           await page.setViewport({ width: 1920, height: 1080 });
@@ -137,7 +138,12 @@ if (prompts.length && fresh) {
     }
   }
 }
-setStatus(RUNS, id, { state: "working", step: prompts.length ? `applying ${prompts.length} prompt(s)` : "building" });
+const todo = [prompts.length ? `${prompts.length} prompt(s)` : "", req.outline ? "the outline" : ""].filter(Boolean).join(" + ");
+setStatus(RUNS, id, { state: "working", step: todo ? `applying ${todo}` : "building" });
+
+// the outline the user wants; the agent fills in the id of every scene it adds, build.mjs checks it against the project
+const outlineFile = path.join(dir, "outline.json");
+if (req.outline && fresh) writeJSON(outlineFile, req.outline.target);
 
 // ---------------- what the agent does now ----------------
 const proj = readProject(project);
@@ -151,18 +157,56 @@ if (prompts.length) {
   prompts.forEach((p, i) => {
     const sc = proj.scenes.find((s) => s.id === p.scene);
     const shot = path.join(shots, `p${i + 1}.png`);
-    console.log(`\n${i + 1}. scene "${p.scene}" · file ${sc ? path.join(project, sc.src) : "(scene not found)"}`);
+    console.log(`\n${i + 1}. scene "${p.scene}"${p.whole ? " — WHOLE PAGE" : ""} · file ${sc ? path.join(project, sc.src) : "(scene not found)"}`);
     const ss = sels(p);
-    console.log(`   ${ss.length > 1 ? `elements (${ss.length}, treat them together${p.group ? ` — group "${p.group}"` : ""})` : "element"}: ${p.label || ""}`);
-    for (const x of ss) console.log(`   selector: ${fullSelector(p.scene, x)}`);
+    if (p.whole) console.log("   applies to the whole scene, not one element: layout, styling, content and motion of anything in it may change");
+    else console.log(`   ${ss.length > 1 ? `elements (${ss.length}, treat them together${p.group ? ` — group "${p.group}"` : ""})` : "element"}: ${p.label || ""}`);
+    if (!p.whole) for (const x of ss) console.log(`   selector: ${fullSelector(p.scene, x)}`);
     console.log(`   time: ${p.t.toFixed(2)} s in the video (${sc ? (p.t - sc.start).toFixed(2) : "?"} s into the scene)`);
-    if (fs.existsSync(shot)) console.log(`   screenshot (outlined in red): ${shot}`);
+    if (fs.existsSync(shot)) console.log(`   screenshot${p.whole ? " (the page at that moment)" : " (outlined in red)"}: ${shot}`);
     console.log(`   request: ${p.text}`);
   });
   console.log("\nKeep the scene's timeline registration (window.__timelines[...]) and its duration unchanged.");
   console.log(`After each prompt:  ${status} --step "prompt <n>/${prompts.length} done: <what you changed>"`);
 } else {
-  console.log("\nNo prompts — nothing to change by hand.");
+  console.log(req.outline ? "\nNo prompts." : "\nNo prompts and no outline changes — nothing to change by hand.");
+}
+const od = req.outline && outlineDiff(req.outline.base, req.outline.target);
+if (od && od.count) {
+  const q = (s) => JSON.stringify(String(s ?? ""));
+  const name = (s) => `"${s.id || "(new)"}"${s.title && s.title !== s.id ? ` (${s.title})` : ""}`;
+  const fileOf = (id) => { const sc = proj.scenes.find((x) => x.id === id); return sc ? path.join(project, sc.src) : "(scene not found)"; };
+  console.log(`\nOUTLINE (${od.count} change${od.count > 1 ? "s" : ""}) — the user edited the story outline. Make the project match it:`);
+  if (od.story) {
+    const dir = od.story.find((it) => it.kind === "direction");
+    if (dir) console.log(`\n- DIRECTION for this version, in the user's words (the most important instruction here):\n${dir.text.split("\n").map((l) => "    " + l).join("\n")}`);
+    const rest = od.story.filter((it) => it.kind !== "direction");
+    if (rest.length) {
+      console.log("\n- The overall story (the brag plan) changed:");
+      for (const it of rest) console.log(`    ${it.group && it.group !== it.label ? `${it.group} › ` : ""}${it.label}: ${q(it.old)}\n      → ${q(it.text)}`);
+    }
+    console.log("  Re-read the scenes and change their wording, emphasis, order or length so the video tells the story this way; say what you changed.");
+  }
+  for (const s of od.removed) console.log(`\n- REMOVE scene ${name(s)}: drop its host from index.html (and from the slideshow manifest if there is one).`);
+  for (const c of od.changed) {
+    console.log(`\n- CHANGE scene "${c.id}" · ${fileOf(c.id)}`);
+    for (const [f, [a, b]] of Object.entries(c.fields)) console.log(`    ${FIELDS[f]}: ${f === "dur" ? `${(+a).toFixed(1)} s → ${(+b).toFixed(1)} s` : `${q(a)}\n      → ${q(b)}`}`);
+  }
+  for (const s of od.added) {
+    console.log(`\n- ADD scene after ${s.after ? `"${s.after}"` : "the start"}${s.from ? `, starting as a copy of "${s.from}" (${fileOf(s.from)})` : ""}`);
+    console.log(`    title: ${q(s.title)}\n    畫面內容: ${q(s.visual)}\n    旁白 / 講稿: ${q(s.voice)}\n    length: ${(+s.dur).toFixed(1)} s`);
+  }
+  if (od.reordered || od.added.length || od.removed.length) console.log(`\n- Scene order wanted: ${req.outline.target.scenes.filter((s) => !s.cut).map((s) => s.id || `(new: ${s.title})`).join(" → ")}`);
+  console.log(`
+How to apply the outline:
+- Text changes (title / 畫面內容 / 旁白) mean: change what the scene shows and says to match. 旁白 is the narration / speaker script; if the
+  project has voiceover audio or captions for the scene, regenerate or adjust them the way the project made them, or say you could not.
+- New scenes: write compositions/<new-id>.html in the same style as the neighbouring scenes (fonts, colours, helpers, motion), register
+  window.__timelines["<new-id>"], add its host to index.html, then put the id you chose into "id" of that entry in ${outlineFile}.
+- Lay the scenes out back to back in the wanted order with the wanted lengths: update data-start / data-duration in index.html, the
+  slideshow manifest (startTime / endTime / fragments) if there is one, and anything else timed to the whole video (music cues,
+  narration, captions). Stretch or trim a scene's own timeline to its new length. Stops and notes the user set move with their scene.`);
+  console.log(`After the outline:  ${status} --step "outline done: <what you changed>"`);
 }
 console.log(`\nThen build:  node ${path.join(S, "build.mjs")} --runs ${RUNS} --run ${id}`);
 console.log(`If you cannot finish:  ${status} --fail "<why>"`);

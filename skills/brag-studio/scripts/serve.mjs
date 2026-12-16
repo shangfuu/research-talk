@@ -3,13 +3,14 @@
 // folder; the agent that started the studio picks it up with wait.mjs.
 //
 // usage: node serve.mjs --project <hyperframes project dir> [--runs <dir>] [--config <pptx.config.json>]
-//                      [--port 4810] [--render-cmd "<cmd with {project} {out}>"] [--no-open]
+//                      [--port 4810] [--render-cmd "<cmd with {project} {out}>"] [--plan <brag-plan.md>] [--no-open]
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import {
   parseArgs, readJSON, writeJSON, findRuns, runIds, nextRunId, readProject, scenePage, baseNotes, copyDir, UI_DIR, pidAlive, studioFiles,
+  findPlan, baseOutline,
 } from "./lib.mjs";
 
 const args = parseArgs(process.argv.slice(2));
@@ -34,6 +35,11 @@ if (!studio) {
   studio.renderCmd = args["render-cmd"];
   writeJSON(studioFile, studio);
 }
+// the brag plan the outline starts from: --plan, else brag-plan.md in or next to the project
+if (typeof args.plan === "string" || studio.plan === undefined) {
+  studio.plan = findPlan(studio.project, typeof args.plan === "string" ? args.plan : null);
+  writeJSON(studioFile, studio);
+}
 if (!fs.existsSync(path.join(RUNS, "v000", "project", "index.html"))) {
   fs.mkdirSync(path.join(RUNS, "v000"), { recursive: true });
   copyDir(studio.project, path.join(RUNS, "v000", "project"));
@@ -42,7 +48,7 @@ if (!fs.existsSync(path.join(RUNS, "v000", "project", "index.html"))) {
 }
 const draftFile = path.join(RUNS, "draft.json");
 if (!readJSON(draftFile)) writeJSON(draftFile, emptyDraft("v000"));
-function emptyDraft(base) { return { base, elements: {}, groups: {}, stops: {}, splits: {}, notes: {}, prompts: [] }; }
+function emptyDraft(base) { return { base, elements: {}, groups: {}, stops: {}, splits: {}, notes: {}, prompts: [], outline: null }; }
 
 // ---------------- presence: is the page open, is the agent waiting ----------------
 const F = studioFiles(RUNS);
@@ -71,7 +77,7 @@ function runsState() {
       video: fs.existsSync(path.join(out, "brag.mp4")) ? `/files/${id}/out/brag.mp4` : null,
       pptx: fs.existsSync(path.join(out, "deck.pptx")) ? `/files/${id}/out/deck.pptx` : null,
     };
-    return { id, base: req.base, created: req.created, note: req.note || "", options: req.options || {}, prompts: (req.prompts || []).length,
+    return { id, base: req.base, created: req.created, note: req.note || "", options: req.options || {}, prompts: (req.prompts || []).length, outline: !!req.outline,
       edits: Object.keys((req.edits && req.edits.elements) || {}).length, state: st.state, step: st.step, error: st.error, log: (st.log || []).slice(-30), updated: st.updated, outputs };
   });
 }
@@ -86,9 +92,10 @@ function state() {
       delete draft.pendingRun;
       writeJSON(draftFile, draft);
     } else if (r.state === "failed") {
-      // give the prompts back so they can be run again
+      // give the prompts (and the outline edits) back so they can be run again
       const req = readJSON(path.join(RUNS, r.id, "request.json"), {});
       draft.prompts = [...(req.prompts || []), ...(draft.prompts || [])];
+      if (req.outline && !draft.outline) draft.outline = req.outline.target;
       delete draft.pendingRun;
       writeJSON(draftFile, draft);
     }
@@ -103,6 +110,7 @@ function projectInfo(id) {
     id, background: p.background, hasManifest: !!p.manifest,
     scenes: p.scenes.map((s) => ({ id: s.id, src: s.src, start: s.start, dur: s.dur, stops: s.stops })),
     notes: baseNotes(p, studio.config), splits: (studio.config && studio.config.splits) || {},
+    outline: baseOutline(p, studio.plan), plan: studio.plan,
   };
 }
 
@@ -180,14 +188,15 @@ const server = http.createServer(async (req, res) => {
       const draft = s.draft;
       const id = nextRunId(RUNS);
       fs.mkdirSync(path.join(RUNS, id));
-      const { elements, groups, stops, splits, notes, prompts } = draft;
+      const { elements, groups, stops, splits, notes, prompts, outline } = draft;
       writeJSON(path.join(RUNS, id, "request.json"), {
         id, base: draft.base, created: new Date().toISOString(), note: String(opts.note || ""),
         options: { video: opts.video !== false, pptx: opts.pptx !== false },
         edits: { elements, groups: groups || {}, stops, splits, notes }, prompts: prompts || [],
+        outline: outline ? { base: projectInfo(draft.base).outline, target: outline } : null,
       });
       writeJSON(path.join(RUNS, id, "status.json"), { state: "queued", step: "waiting for the agent", log: [{ t: new Date().toISOString(), msg: "queued" }] });
-      writeJSON(draftFile, { ...draft, prompts: [], pendingRun: id });
+      writeJSON(draftFile, { ...draft, prompts: [], outline: null, pendingRun: id });
       return sendJSON(res, 200, state());
     }
 
