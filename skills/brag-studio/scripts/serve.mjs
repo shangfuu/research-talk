@@ -4,14 +4,16 @@
 //
 // usage: node serve.mjs --project <hyperframes project dir> [--runs <dir>] [--config <pptx.config.json>]
 //                      [--port 4810] [--render-cmd "<cmd with {project} {out}>"] [--plan <brag-plan.md>] [--no-open]
+//                      [--pptx-cmd "<cmd with {project} {video} {out} {config}>"] [--stops <index.html | stops.json>]
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import {
   parseArgs, readJSON, writeJSON, findRuns, runIds, nextRunId, readProject, scenePage, baseNotes, copyDir, UI_DIR, pidAlive, studioFiles,
-  findPlan, baseOutline,
+  findPlan, baseOutline, readConfig, readStops, withManifest,
 } from "./lib.mjs";
+import { dropEdits } from "../ui/edits-css.js";
 
 const args = parseArgs(process.argv.slice(2));
 const RUNS = findRuns(args);
@@ -24,17 +26,14 @@ if (!studio) {
   if (!args.project) throw new Error("first start needs --project <hyperframes project dir>");
   const project = path.resolve(args.project);
   if (!fs.existsSync(path.join(project, "index.html"))) throw new Error(`${project} has no index.html — point --project at the Hyperframes project folder`);
-  let config = {};
-  if (args.config) {
-    config = readJSON(path.resolve(args.config));
-    if (!config) throw new Error(`cannot read ${args.config}`);
-  }
-  studio = { project, config, renderCmd: typeof args["render-cmd"] === "string" ? args["render-cmd"] : null, created: new Date().toISOString() };
-  writeJSON(studioFile, studio);
-} else if (typeof args["render-cmd"] === "string") {
-  studio.renderCmd = args["render-cmd"];
-  writeJSON(studioFile, studio);
+  studio = { project, config: {}, renderCmd: null, pptxCmd: null, created: new Date().toISOString() };
 }
+// options given again on a later start replace the saved ones
+if (typeof args.config === "string") studio.config = readConfig(args.config, studio.project);
+if (typeof args["render-cmd"] === "string") studio.renderCmd = args["render-cmd"];
+if (typeof args["pptx-cmd"] === "string") studio.pptxCmd = args["pptx-cmd"];
+writeJSON(studioFile, studio);
+const importedStops = typeof args.stops === "string" ? readStops(path.resolve(args.stops)) : null;
 // the brag plan the outline starts from: --plan, else brag-plan.md in or next to the project
 if (typeof args.plan === "string" || studio.plan === undefined) {
   studio.plan = findPlan(studio.project, typeof args.plan === "string" ? args.plan : null);
@@ -43,11 +42,24 @@ if (typeof args.plan === "string" || studio.plan === undefined) {
 if (!fs.existsSync(path.join(RUNS, "v000", "project", "index.html"))) {
   fs.mkdirSync(path.join(RUNS, "v000"), { recursive: true });
   copyDir(studio.project, path.join(RUNS, "v000", "project"));
+  // stops from elsewhere (the project has no slideshow manifest): v000 gets one, so splits and notes line up with them
+  if (importedStops) {
+    const v0 = path.join(RUNS, "v000", "project");
+    fs.writeFileSync(path.join(v0, "index.html"), withManifest(readProject(v0), importedStops));
+    console.log(`stops: imported into v000 from ${args.stops}`);
+  }
   writeJSON(path.join(RUNS, "v000", "request.json"), { id: "v000", base: null, created: new Date().toISOString(), note: "original project", edits: {}, prompts: [] });
   writeJSON(path.join(RUNS, "v000", "status.json"), { state: "done", step: "original project", log: [], outputs: {} });
 }
 const draftFile = path.join(RUNS, "draft.json");
 if (!readJSON(draftFile)) writeJSON(draftFile, emptyDraft("v000"));
+else if (importedStops) {
+  // a later start: the versions exist already, so the stops become draft edits the user sees (and can undo)
+  const d = readJSON(draftFile);
+  d.stops = { ...(d.stops || {}), ...importedStops };
+  writeJSON(draftFile, d);
+  console.log(`stops: added to the draft from ${args.stops}`);
+}
 function emptyDraft(base) { return { base, elements: {}, groups: {}, stops: {}, splits: {}, notes: {}, prompts: [], outline: null }; }
 
 // ---------------- presence: is the page open, is the agent waiting ----------------
@@ -77,7 +89,7 @@ function runsState() {
       video: fs.existsSync(path.join(out, "brag.mp4")) ? `/files/${id}/out/brag.mp4` : null,
       pptx: fs.existsSync(path.join(out, "deck.pptx")) ? `/files/${id}/out/deck.pptx` : null,
     };
-    return { id, base: req.base, created: req.created, note: req.note || "", options: req.options || {}, prompts: (req.prompts || []).length, outline: !!req.outline,
+    return { id, base: req.base, created: req.created, note: req.note || "", options: req.options || {}, prompts: (req.prompts || []).length, outline: !!req.outline, dropped: req.dropped || [], deck: st.deck || null,
       edits: Object.keys((req.edits && req.edits.elements) || {}).length, state: st.state, step: st.step, error: st.error, log: (st.log || []).slice(-30), updated: st.updated, outputs };
   });
 }
@@ -88,7 +100,7 @@ function state() {
   if (draft.pendingRun) {
     const r = runs.find((x) => x.id === draft.pendingRun);
     if (!r || r.state === "done") {
-      if (r) draft.base = r.id;
+      if (r) { draft.base = r.id; dropEdits(draft, new Set(r.dropped)); }
       delete draft.pendingRun;
       writeJSON(draftFile, draft);
     } else if (r.state === "failed") {

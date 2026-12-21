@@ -60,6 +60,8 @@ textarea { resize: vertical; min-height: 44px; line-height: 1.55; }
 .chip b { color: var(--fg); font-weight: 600; }
 .empty { color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; }
 .tip { margin-top: 10px; }
+.warnbox { margin-top: 10px; padding: 8px 10px; border-radius: 8px; color: var(--warn); background: rgba(231, 170, 82, .1); border: 1px solid rgba(231, 170, 82, .3); line-height: 1.5; }
+.warnbox button { display: block; margin-top: 6px; }
 
 /* ---------- header ---------- */
 #top { display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--line); background: var(--surface); }

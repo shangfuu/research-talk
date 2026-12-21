@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, readJSON, writeJSON, findRuns, runIds, setStatus, copyDir, readProject, scenePage, loadPuppeteer, findChrome, HERE, pidAlive, studioFiles } from "./lib.mjs";
 import { fullSelector } from "../ui/edits-css.js";
+import { syncMedia } from "../ui/media.js";
 import { outlineDiff, FIELDS } from "../ui/outline.js";
 
 const args = parseArgs(process.argv.slice(2));
@@ -120,10 +121,11 @@ if (prompts.length && fresh) {
         const page = await browser.newPage();
         try {
           await page.setViewport({ width: 1920, height: 1080 });
-          await page.goto("file://" + file, { waitUntil: "networkidle0", timeout: 60000 });
+          await page.goto("file://" + file, { waitUntil: "load", timeout: 60000 });
           await page.evaluate(() => window.__pptxReady || true);
           await page.waitForFunction((k) => !!(window.__timelines && window.__timelines[k]), { timeout: 30000, polling: 100 }, p.scene);
           await page.evaluate((k, t) => { window.__timelines[k].seek(t, false); }, p.scene, Math.max(0, p.t - sc.start));
+          await page.evaluate(`(${syncMedia})(document, ${Math.max(0, p.t - sc.start)}, false)`);
           await sleep(150);
           await page.screenshot({ path: path.join(shots, `p${i + 1}.png`) });
         } catch (e) {
@@ -166,6 +168,17 @@ if (prompts.length) {
     if (fs.existsSync(shot)) console.log(`   screenshot${p.whole ? " (the page at that moment)" : " (outlined in red)"}: ${shot}`);
     console.log(`   request: ${p.text}`);
   });
+  // layout edits the user already made on these scenes: build.mjs applies them on top of whatever the agent changes
+  const touched = new Set(prompts.map((p) => p.scene));
+  const lay = Object.entries((req.edits && req.edits.elements) || {}).filter(([, e]) => touched.has(e.scene));
+  if (lay.length) {
+    const what = (e) => [e.dx || e.dy ? `move (${e.dx || 0}, ${e.dy || 0})` : "", e.w != null ? `w ${e.w}` : "", e.h != null ? `h ${e.h}` : "", e.hidden ? "hidden" : "", e.freeze ? "animation off" : ""].filter(Boolean).join(", ");
+    console.log(`\nLAYOUT EDITS on these scenes (CSS that build.mjs adds on top of the source; the user made them in the page):`);
+    for (const [k, e] of lay) console.log(`   "${k}"  ${what(e)}`);
+    console.log("   If you fold one into the source (e.g. the user resized a box and asks you to refine it), or your change removes or");
+    console.log("   renames the element it points at, drop it so it is not applied on top / carried into the next version:");
+    console.log(`     node ${path.join(S, "drop-edit.mjs")} --runs ${RUNS} --run ${id} "<scene>|<selector>" ...`);
+  }
   console.log("\nKeep the scene's timeline registration (window.__timelines[...]) and its duration unchanged.");
   console.log(`After each prompt:  ${status} --step "prompt <n>/${prompts.length} done: <what you changed>"`);
 } else {
