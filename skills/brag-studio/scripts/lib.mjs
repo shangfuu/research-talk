@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { createRequire } from "node:module";
-import { cssFor } from "../ui/edits-css.js";
+import { cssFor, fullSelector, dropEdits } from "../ui/edits-css.js";
 
 export const HERE = path.dirname(new URL(import.meta.url).pathname);
 export const UI_DIR = path.resolve(HERE, "../ui");
@@ -105,6 +105,44 @@ export function scenePage(proj, scene, { base = "", head = "" } = {}) {
 <script>window.__timelines = {};</script>${head}</head><body>${inner}</body></html>`;
 }
 
+// index.html with a slideshow manifest: the given stops per scene ({sceneId: [times in the video]}), else the scene's own
+export function withManifest(proj, stopsBy = {}) {
+  const slides = proj.scenes.map((sc) => {
+    const end = +(sc.start + sc.dur).toFixed(3);
+    const stops = ((stopsBy && stopsBy[sc.id]) || sc.stops).map(Number).filter((t) => t > sc.start && t <= end + 1e-6).sort((a, b) => a - b);
+    return { sceneId: sc.id, startTime: sc.start, endTime: end, fragments: stops.length ? stops : [end] };
+  });
+  const json = JSON.stringify({ version: 1, slides });
+  const index = proj.indexHtml;
+  return MANIFEST_RE.test(index)
+    ? index.replace(MANIFEST_RE, () => `<script type="application/hyperframes-slideshow+json">${json}</script>`)
+    : index.replace(/<\/head>/i, () => `<script type="application/hyperframes-slideshow+json">${json}</script>\n</head>`);
+}
+
+// click stops from another file, for a project without a slideshow manifest of its own: an index.html that has one,
+// the manifest JSON ({slides: [{sceneId, fragments}]}), or {sceneId: [times]}
+export function readStops(file) {
+  const text = fs.readFileSync(file, "utf8");
+  const m = text.match(MANIFEST_RE);
+  let j;
+  try { j = JSON.parse(m ? m[1] : text); } catch { throw new Error(`${file}: no slideshow manifest or stops JSON in it`); }
+  if (Array.isArray(j.slides)) return Object.fromEntries(j.slides.map((s) => [s.sceneId, (s.fragments || []).map(Number)]));
+  if (j && typeof j === "object" && Object.values(j).every(Array.isArray)) return Object.fromEntries(Object.entries(j).map(([k, v]) => [k, v.map(Number)]));
+  throw new Error(`${file}: expected a slideshow manifest or {sceneId: [times]}`);
+}
+
+// a pptx config with its file paths (notes) made absolute. brag-pptx reads them relative to the project dir, so they are
+// resolved against the user's project here; otherwise they would point next to each copy in the runs folder.
+export function readConfig(file, projectDir) {
+  const cfg = readJSON(path.resolve(file));
+  if (!cfg) throw new Error(`cannot read ${file}`);
+  if (typeof cfg.notes === "string" && !path.isAbsolute(cfg.notes)) {
+    cfg.notes = path.resolve(projectDir, cfg.notes);
+    if (!fs.existsSync(cfg.notes)) console.log(`! notes file ${cfg.notes} (from ${file}, relative to the project) does not exist`);
+  }
+  return cfg;
+}
+
 // notes from the pptx config: {sceneId: [note per stop]} (narration.json-style notes are left to brag-pptx)
 export function baseNotes(proj, cfg) {
   if (!cfg || typeof cfg.notes !== "string") return {};
@@ -139,17 +177,7 @@ export function bake(runs, id) {
   }
 
   // slideshow manifest with the edited stops
-  const slides = proj.scenes.map((sc) => {
-    const end = +(sc.start + sc.dur).toFixed(3);
-    const stops = ((edits.stops && edits.stops[sc.id]) || sc.stops).map(Number).filter((t) => t > sc.start && t <= end + 1e-6).sort((a, b) => a - b);
-    return { sceneId: sc.id, startTime: sc.start, endTime: end, fragments: stops.length ? stops : [end] };
-  });
-  const json = JSON.stringify({ version: 1, slides });
-  let index = proj.indexHtml;
-  index = MANIFEST_RE.test(index)
-    ? index.replace(MANIFEST_RE, () => `<script type="application/hyperframes-slideshow+json">${json}</script>`)
-    : index.replace(/<\/head>/i, () => `<script type="application/hyperframes-slideshow+json">${json}</script>\n</head>`);
-  fs.writeFileSync(path.join(dst, "index.html"), index);
+  fs.writeFileSync(path.join(dst, "index.html"), withManifest(proj, edits.stops));
 
   // pptx config: the project's config + edited notes + page splits
   const cfg = { ...(studio.config || {}) };
@@ -164,6 +192,62 @@ export function bake(runs, id) {
   const cfgFile = path.join(runs, id, "pptx.config.json");
   writeJSON(cfgFile, cfg);
   return { dst, cfgFile, proj };
+}
+
+// ---------------- retiring layout edits ----------------
+// Layout edits ride along from version to version in the draft. When the agent folds one into the source (or a prompt
+// removes the element it pointed at), it has to leave both the run's request and the draft, or the next version
+// applies it again. The keys go to request.json "dropped"; the server and the page drop them from the draft when the
+// run is done.
+export function dropRunEdits(runs, id, keys, why = "") {
+  const f = path.join(runs, id, "request.json");
+  const req = readJSON(f);
+  const gone = new Set(keys);
+  const hit = dropEdits(req.edits, gone);
+  req.dropped = [...new Set([...(req.dropped || []), ...keys])];
+  if (why) req.droppedWhy = { ...(req.droppedWhy || {}), ...Object.fromEntries(keys.map((k) => [k, why])) };
+  writeJSON(f, req);
+  // the run is already done and the draft sits on it: drop them from the saved draft too (an open page that saves its
+  // own copy afterwards may put them back; reload it)
+  const draftFile = path.join(runs, "draft.json"), draft = readJSON(draftFile);
+  let late = false;
+  if (draft && draft.base === id && draft.pendingRun !== id) { dropEdits(draft, gone); writeJSON(draftFile, draft); late = true; }
+  return { hit, late };
+}
+
+// element edits whose selector matches nothing in the scene any more (the markup changed). Loads every scene that has
+// edits in headless Chrome; returns null when Chrome / puppeteer is not available.
+export async function missingEdits(projectDir, edits) {
+  const els = Object.entries((edits && edits.elements) || {});
+  if (!els.length) return [];
+  const puppeteer = loadPuppeteer(), chrome = findChrome();
+  if (!puppeteer || !chrome) return null;
+  const proj = readProject(projectDir);
+  const missing = [];
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ["--allow-file-access-from-files", "--no-sandbox"] });
+  try {
+    for (const sid of [...new Set(els.map(([, e]) => e.scene))]) {
+      const sc = proj.scenes.find((s) => s.id === sid);
+      const mine = els.filter(([, e]) => e.scene === sid);
+      if (!sc) { missing.push(...mine.map(([k]) => k)); continue; }
+      const file = path.join(projectDir, `.studio-check-${sid}.html`);
+      fs.writeFileSync(file, scenePage(proj, sid));
+      const page = await browser.newPage();
+      try {
+        await page.goto("file://" + file, { waitUntil: "load", timeout: 60000 });
+        await page.waitForFunction((k) => !!(window.__timelines && window.__timelines[k]), { timeout: 30000, polling: 100 }, sid);
+        const sels = mine.map(([, e]) => fullSelector(sid, e.sel));
+        const found = await page.evaluate((ss) => ss.map((s) => { try { return !!document.querySelector(s); } catch { return false; } }), sels);
+        mine.forEach(([k], i) => { if (!found[i]) missing.push(k); });
+      } finally {
+        await page.close();
+        fs.rmSync(file, { force: true });
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+  return missing;
 }
 
 // ---------------- outline: the story + one card per scene ----------------

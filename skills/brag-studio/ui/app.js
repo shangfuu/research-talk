@@ -1,8 +1,9 @@
 // brag studio — editor page. Everything the user changes lives in the draft (saved to <runs>/draft.json);
 // 執行 queues it as a new version for the agent in the terminal.
-import { cssFor, fullSelector, sceneRoot, elementKey } from "./edits-css.js";
+import { cssFor, fullSelector, sceneRoot, elementKey, dropEdits } from "./edits-css.js";
 import { outlineDiff, fieldChanged, storyOf, storyItemChanged } from "./outline.js";
 import { icon, paintIcons } from "./icons.js";
+import { syncMedia } from "./media.js";
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -101,6 +102,7 @@ async function seek(t) {
   if (my !== seekN || cur.scene !== sc.id) return;
   const tl = cur.win.__timelines && cur.win.__timelines[sc.id];
   try { tl && tl.seek(T - sc.start, false); } catch (e) { console.warn(e); }
+  syncMedia(cur.doc, T - sc.start, playing);
   drawBoxes();
   if (notesScene !== sc.id) renderSide(); else markCurrentNote();
 }
@@ -188,6 +190,40 @@ function freezeOf(el) {
 function freezeNow() {
   editItems((e, it) => { const el = findEl(sel.scene, it.sel); if (el) e.freeze = freezeOf(el); });
   toast("已關閉動畫：維持目前畫面的樣子");
+}
+// does the scene's timeline animate this element's size or position itself (an SVG box morphing between regions, a
+// bar growing)? A width / height edit is forced with !important for the whole scene, so it stops that animation, and
+// a move shifts every position it passes through.
+function geomAnim(el) {
+  const tl = cur.win && cur.win.__timelines && cur.win.__timelines[cur.scene];
+  const out = { size: false, pos: false };
+  if (!el || !tl || !tl.getChildren) return out;
+  for (const tw of tl.getChildren(true, true, false)) {
+    if (!tw.targets || !tw.targets().includes(el)) continue;
+    for (const v of [tw.vars || {}, (tw.vars && tw.vars.startAt) || {}]) {
+      for (const k of Object.keys(v)) {
+        if (/^(width|height|minWidth|minHeight|maxWidth|maxHeight)$/.test(k)) out.size = true;
+        else if (/^(left|top|right|bottom)$/.test(k)) out.pos = true;
+      }
+      for (const k of Object.keys(v.attr || {})) {
+        if (/^(width|height|r|rx|ry|points|d|viewBox)$/.test(k)) out.size = true;
+        else if (/^(x|y|cx|cy|x1|x2|y1|y2)$/.test(k)) out.pos = true;
+      }
+    }
+  }
+  return out;
+}
+// turn the size / move edit of the selected element into a prompt for this moment, so the agent changes the
+// animation instead of the whole scene being pinned to one size
+function editToPrompt() {
+  const one = single(), e = one && elOf(sel.scene, one.sel);
+  if (!e) return;
+  const parts = [e.w != null ? `寬 ${e.w}px` : "", e.h != null ? `高 ${e.h}px` : "", e.dx || e.dy ? `位移 (${e.dx || 0}, ${e.dy || 0})px` : ""].filter(Boolean).join("、");
+  if (!parts) return;
+  draft.prompts.push({ id: Date.now().toString(36), scene: sel.scene, sel: one.sel, sels: [one.sel], label: one.label, group: null, t: +T.toFixed(3),
+    text: `在 ${fmt(T)} 這一刻，把這個元件調成 ${parts}。它的大小／位置本來就有動畫：只改這一段，其他時間照原本的動畫。` });
+  updateEl({ w: null, h: null, dx: 0, dy: 0 });
+  toast("已改成 prompt：執行後由 agent 改這一段的動畫");
 }
 const allSel = (pred) => sel && sel.items.every((it) => pred(elOf(sel.scene, it.sel) || {}));
 
@@ -600,6 +636,7 @@ async function togglePlay() {
     if (cur.scene !== before) last = performance.now();
   }
   $("play").innerHTML = icon("play");
+  if (cur.doc) syncMedia(cur.doc, T - sceneAt(T).start, false);
 }
 window.addEventListener("keydown", (ev) => {
   if (ev.target.closest("input, textarea") || !$("modal").hidden) { if (ev.key === "Escape") closeModal(); return; }
@@ -629,6 +666,15 @@ function fillElPanel() {
     const set = (id, v) => { const n = $(id); if (document.activeElement !== n) n.value = v ?? ""; };
     set("inDx", e.dx || 0); set("inDy", e.dy || 0); set("inW", e.w); set("inH", e.h);
   }
+  const ga = one ? geomAnim(findEl(sel.scene, one.sel)) : { size: false, pos: false };
+  const e1 = one ? elOf(sel.scene, one.sel) || {} : {};
+  $("elWarn").hidden = !(ga.size || ga.pos);
+  if (ga.size || ga.pos) {
+    $("elWarnText").textContent = ga.size
+      ? "這個元件的大小本身就有動畫（例如框從一個地方移到另一個地方）。在這裡改寬高，整個場景都會固定成同一個大小，動畫也會停掉。只想改某一段，請改成 prompt。"
+      : "這個元件的位置本身就有動畫。在這裡移動，整段動畫經過的每個位置都會一起位移。只想改某一段，請改成 prompt。";
+    $("elWarnPrompt").hidden = !(e1.w != null || e1.h != null || e1.dx || e1.dy);
+  }
   $("inHidden").checked = allSel((e) => !!e.hidden);
   $("inFreeze").checked = allSel((e) => !!e.freeze);
   $("btnParent").hidden = !one;
@@ -649,6 +695,7 @@ $("btnGroup").onclick = () => (sel && sel.group ? ungroup() : makeGroup());
 $("btnPrompt").onclick = () => promptDialog();
 $("scenePromptBtn").onclick = scenePrompt;
 $("btnReset").onclick = resetSel;
+$("elWarnPrompt").onclick = editToPrompt;
 
 function stepIndex(sc) {
   const st = stopsOf(sc);
@@ -741,6 +788,8 @@ function renderRuns() {
         <span class="muted small">${r.base ? `基於 ${r.base}` : "原始專案"}</span><span class="spacer"></span>${r.id === draft.base ? '<span class="editing">編輯中</span>' : ""}</div>
       ${r.note ? `<div class="small">${esc(r.note)}</div>` : ""}
       ${r.id !== "v000" ? `<div class="small muted">${r.edits} 個元件修改 · ${r.prompts} 個 prompt${r.outline ? " · 大綱修改" : ""}</div>` : ""}
+      ${r.deck ? `<div class="small muted">pptx：${r.deck.slides} 頁 · ${r.deck.notes} 頁有備註 · ${r.deck.clicks} 次點擊 · ${r.deck.movies} 段影片${r.deck.pipeline === "brag-pptx" ? " · 基本 brag-pptx 輸出" : ""}</div>` : ""}
+      ${r.dropped && r.dropped.length ? `<div class="small muted" title="${esc(r.dropped.join("\n"))}">${r.dropped.length} 個元件修改已併入原始檔或找不到元件，不再套用</div>` : ""}
       ${active ? `<div class="step">${esc(r.step || "")}</div>` : ""}
       ${r.state === "failed" && r.error ? `<div class="err">${esc(r.error)}</div>` : ""}
       ${r.log && r.log.length > 1 ? `<details><summary>紀錄</summary><div>${r.log.map((l) => `${l.t.slice(11, 19)} ${esc(l.msg)}`).join("\n")}</div></details>` : ""}
@@ -823,6 +872,10 @@ async function poll() {
     S = s;
     if (s.draft.base !== draft.base) { // a run finished: the server moved the draft onto it
       draft.base = s.draft.base; draft.pendingRun = s.draft.pendingRun;
+      // edits the agent folded into the source, or that no longer match anything, leave the draft with that run
+      const done = s.runList.find((r) => r.id === draft.base);
+      const gone = new Set((done && done.dropped) || []);
+      if (gone.size) { dropEdits(draft, gone); save(); }
       await switchBase();
       toast(`${draft.base} 完成，已載入新版本`, 5000);
     } else if (prev && s.draft.pendingRun !== draft.pendingRun) { // a run failed: its prompts came back

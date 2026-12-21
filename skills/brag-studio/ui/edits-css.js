@@ -44,3 +44,15 @@ export function cssFor(edits, scene) {
 }
 
 export const elementKey = (scene, sel) => `${scene}|${sel}`;
+
+// remove element edits (keys "<scene>|<sel>") from a draft or a request's edits, and from its groups
+export function dropEdits(d, gone) {
+  if (!d) return [];
+  const hit = [...gone].filter((k) => d.elements && d.elements[k]);
+  for (const k of gone) if (d.elements) delete d.elements[k];
+  for (const [gid, g] of Object.entries(d.groups || {})) {
+    g.members = g.members.filter((m) => !gone.has(elementKey(g.scene, m.sel)));
+    if (g.members.length < 2) delete d.groups[gid];
+  }
+  return hit;
+}

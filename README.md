@@ -161,7 +161,7 @@ For their full documentation see the [upstream README](https://github.com/latent
 ## What's in this repo
 
 - `skills/brag-pptx/` — **/brag-pptx** (ours)
-- `skills/brag-studio/` — **/brag-studio** (ours): `scripts/` (server, wait / status / build) and `ui/` (the editor page)
+- `skills/brag-studio/` — **/brag-studio** (ours): `scripts/` (server, wait / status / drop-edit / build) and `ui/` (the editor page)
 - `skills/brag/`, `skills/brag-slim/` — upstream skills
 - `.claude/skills/`, `.agents/skills/`, `.opencode/skills/` — symlinks to `skills/*` for agent discovery
 - `.claude-plugin/`, `.codex-plugin/`, `plugin.json` — plugin manifests (upstream)
