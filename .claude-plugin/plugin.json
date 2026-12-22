@@ -1,0 +1,18 @@
+{
+  "name": "research-talk",
+  "description": "Create evidence-based research presentations and narrated paper walkthroughs. Edit slides, animation and timing with Edit Studio.",
+  "version": "0.7.0",
+  "author": {
+    "name": "shangfuu"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/shangfuu/research-talk",
+  "repository": "https://github.com/shangfuu/research-talk",
+  "keywords": [
+    "research",
+    "pptx",
+    "video",
+    "hyperframes",
+    "edit-studio"
+  ]
+}

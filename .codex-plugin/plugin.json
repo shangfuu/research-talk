@@ -1,0 +1,37 @@
+{
+  "name": "research-talk",
+  "version": "0.7.0",
+  "description": "Create evidence-based research presentations and narrated paper walkthroughs. Edit slides, animation and timing with Edit Studio.",
+  "author": {
+    "name": "shangfuu"
+  },
+  "homepage": "https://github.com/shangfuu/research-talk",
+  "repository": "https://github.com/shangfuu/research-talk",
+  "license": "MIT",
+  "keywords": [
+    "research",
+    "pptx",
+    "video",
+    "hyperframes",
+    "edit-studio"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Research Talk",
+    "shortDescription": "Research presentations, videos and editing",
+    "longDescription": "Create evidence-based research presentations and narrated paper walkthroughs. Edit slides, animation and timing with Edit Studio.",
+    "developerName": "shangfuu",
+    "category": "Productivity",
+    "capabilities": [
+      "Read",
+      "Write",
+      "Execute"
+    ],
+    "websiteURL": "https://github.com/shangfuu/research-talk",
+    "defaultPrompt": [
+      "Walk me through this paper.",
+      "Create a seven-minute conference talk.",
+      "Edit my research presentation."
+    ]
+  }
+}

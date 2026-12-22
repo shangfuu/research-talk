@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths: [README.md, skills/**, tests/**, scripts/**, plugin.json, .claude-plugin/**, .codex-plugin/**, .github/workflows/**]
+  pull_request:
+    branches: [main]
+    paths: [README.md, skills/**, tests/**, scripts/**, plugin.json, .claude-plugin/**, .codex-plugin/**, .github/workflows/**]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Sanity checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify documentation and installed skills
+        run: node scripts/check-docs.mjs
+
+      - name: Install research test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install python-pptx pillow lxml
+
+      - name: Exercise timing and playback review
+        run: |
+          python3 -m unittest discover -s tests
+          for file in skills/edit-studio/ui/*.js skills/*/scripts/*.mjs; do node --check "$file"; done

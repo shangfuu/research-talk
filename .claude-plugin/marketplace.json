@@ -1,0 +1,14 @@
+{
+  "name": "research-talk",
+  "description": "Create evidence-based research presentations and narrated paper walkthroughs. Edit slides, animation and timing with Edit Studio.",
+  "owner": {
+    "name": "shangfuu"
+  },
+  "plugins": [
+    {
+      "name": "research-talk",
+      "source": "./",
+      "description": "Create evidence-based research presentations and narrated paper walkthroughs. Edit slides, animation and timing with Edit Studio."
+    }
+  ]
+}
