@@ -1,7 +1,3 @@
-# Symlinks — never subject to text/EOL normalization
-.agents/skills/research-talk -text
-.agents/skills/edit-studio -text
-.claude/skills/research-talk -text
-.claude/skills/edit-studio -text
-.opencode/skills/research-talk -text
-.opencode/skills/edit-studio -text
+# Keep the agent entry points as literal paths to the two shared skills.
+.*/skills/edit-studio -text
+.*/skills/research-talk -text

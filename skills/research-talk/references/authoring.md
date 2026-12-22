@@ -22,3 +22,23 @@ Set config.json, for example `{"mode":"guided","target":"PowerPoint","audio":[],
 - static holds one complete scene through its narration. No motion, transitions, timed changes or burned-in captions. Use separate subtitle files.
 
 Render from project/ with `npx hyperframes render --output "$VERSION/out/talk.mp4"` using an absolute VERSION path. Inspect sampled frames, captions, audio levels, equations and chapter boundaries. For a long talk cache independent scene media and retime all downstream chapters, captions and stops after edits. Preserve a separate version per revision.
+
+## Test a local checkout
+
+From the repository root on the branch you want to test, run **one** of these pairs in a terminal. Use a separate test profile if you already have a marketplace named `research-talk`.
+
+**Codex CLI**
+
+```bash
+codex plugin marketplace add "$PWD"
+codex plugin add research-talk@research-talk
+```
+
+**Claude Code CLI**
+
+```bash
+claude plugin marketplace add "$PWD"
+claude plugin install research-talk@research-talk
+```
+
+Run `python3 -m unittest discover -s tests` from the repository root to exercise timing and synthetic playback checks.

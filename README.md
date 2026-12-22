@@ -2,7 +2,7 @@
 
 Turn a paper or an Overleaf project into an **editable PowerPoint deck and a narrated video**. Use the same research figures, speaker notes and animation sequence to rehearse a conference talk, defend a thesis or guide readers through a paper.
 
-https://github.com/user-attachments/assets/c1f5c701-08b4-4b1c-a10d-1296649763ef
+https://github.com/user-attachments/assets/5ca576a5-af4c-4da4-9c04-4fc4289ae29b
 
 | Start with | Ask your agent | Skill |
 | --- | --- | --- |
@@ -11,7 +11,7 @@ https://github.com/user-attachments/assets/c1f5c701-08b4-4b1c-a10d-1296649763ef
 
 Describe the task in chat. The agent can choose the skill and carry the project forward when you ask for revisions.
 
-[Research Talk user guide](skills/research-talk/README.md) · [Install](#install) · [Choose a format](#choose-a-format) · [Example runs](#example-runs) · [Edit a talk](#edit-a-talk) · [Verify playback](#verify-playback)
+[Research Talk user guide](skills/research-talk/README.md) · [Install](#install) · [Try it](#try-it) · [Choose a format](#choose-a-format) · [Edit a talk](#edit-a-talk) · [Verify playback](#verify-playback)
 
 ## Install
 
@@ -22,9 +22,7 @@ Choose **one** installation method. Each method gives you **Research Talk** for 
 | [Install from GitHub in chat](#install-from-github-in-chat) | Codex users who want to paste one prompt |
 | [Install the plugin](#install-the-plugin) | Codex and Claude Code users who manage plugins through a marketplace |
 | [Install with npx](#install-with-npx) | Install standalone skills for one project or across projects |
-| [Install manually](#install-manually) | Copy the files from an existing checkout or an offline ZIP |
-
-The GitHub examples install from `main`. To try changes from a different branch, [test a local checkout](#test-a-local-checkout).
+| [Install manually](skills/research-talk/README.md#by-hand) | Copy the files from an existing checkout or an offline ZIP |
 
 ### Install from GitHub in chat
 
@@ -83,54 +81,32 @@ npx skills add shangfuu/research-talk --skill research-talk edit-studio
 
 Add `-a codex` or `-a claude-code` to choose an agent directly. Use `-p` for this project or `-g` for all your projects. To test a local branch, replace `shangfuu/research-talk` with the absolute path to your checkout and run the command from a separate project.
 
-### Install manually
 
-Download the repository ZIP and extract it, or clone the repository. From its root, copy both complete directories into your agent's skills folder. Their scripts and references must stay together so Studio can find the converter.
+## Try it
 
-```bash
-# Codex on macOS or Linux. For Claude Code use SKILLS="$HOME/.claude/skills".
-SKILLS="${CODEX_HOME:-$HOME/.codex}/skills"
-mkdir -p "$SKILLS"
-for name in research-talk edit-studio; do
-  if [ -e "$SKILLS/$name" ] || [ -L "$SKILLS/$name" ]; then
-    echo "Keeping existing installation at $SKILLS/$name"
-  else
-    cp -R "skills/$name" "$SKILLS/"
-  fi
-done
+**1. Create a talk.** Start a fresh session and attach a paper or share its URL.
+
+```text
+Use Research Talk to turn this paper into a seven-minute oral presentation.
+Give me an editable PowerPoint deck and a narrated rehearsal video.
 ```
 
-For other agents, place [research-talk](skills/research-talk/) and [edit-studio](skills/edit-studio/) side by side in the agent's skills directory. For a project-only installation, use its project skills directory if supported.
+**2. Edit the draft.** Once the project is ready, continue in the same chat.
 
-### Try it
-
-Start a fresh session. Ask “Use Research Talk to turn this paper into a seven-minute oral presentation.” Once you have a project, ask “Open Edit Studio for this talk.”
-
-### Test a local checkout
-
-From the repository root on the branch you want to test, run **one** of these pairs in a terminal. Use a separate test profile if you already have a marketplace named `research-talk`.
-
-**Codex CLI**
-
-```bash
-codex plugin marketplace add "$PWD"
-codex plugin add research-talk@research-talk
+```text
+Open Edit Studio for this talk.
 ```
 
-**Claude Code CLI**
+<details>
+<summary>What needs to be installed for the first export?</summary>
 
-```bash
-claude plugin marketplace add "$PWD"
-claude plugin install research-talk@research-talk
-```
-
-### Rendering requirements
-
-All methods install the workflows and scripts. For your first export, ask the agent to check the following dependencies and run `scripts/setup.sh` from the installed `research-talk` skill directory.
+Ask the agent to check the tools below and run `scripts/setup.sh` from the installed `research-talk` skill directory.
 
 - **Conversion** requires Node.js 22+, npm, Python 3 with pip and Bash. The setup script checks for Puppeteer, headless Chrome, python-pptx, lxml and Pillow and installs missing dependencies.
 - **Video** requires FFmpeg, ffprobe, Hyperframes and a narration source. Use a voice provider approved for your material, especially for unpublished work.
 - **Playback review** requires access to the presentation app you plan to use on stage. You can build drafts on a different machine.
+
+</details>
 
 ## Choose a format
 
@@ -140,31 +116,50 @@ All methods install the workflows and scripts. For your first export, ask the ag
 | `guided` | Keep the complete page for reading or printing | Zoom in, highlight the reading order, then return to the full page | Paper walkthrough |
 | `static` | One fixed page per scene | Hold each page while the narrator speaks | Lecture or recorded notes |
 
-**For a timed talk**, give the venue limit. The agent budgets for narration, figures, demonstrations and pauses. Ask it to move secondary results to an appendix if time is tight.
+Choose a format in your prompt or let the agent infer it from the occasion.
 
-> 用這份 Overleaf 做 7 分鐘英文 oral talk。先用一個例子解釋方法，保留最關鍵的實驗比較，現場用 PowerPoint。
+**Animated · Conference talk**
 
-**For a paper walkthrough**, send the paper. The agent identifies the prerequisites and difficult steps, measures narration and adds reading time. It proceeds to the first draft without asking you to choose a duration.
+```text
+Use this Overleaf project for a seven-minute talk in English.
+Start with one example, reveal the method one click at a time,
+and keep the strongest comparison. I’ll present in PowerPoint.
+```
 
-> 幫我導讀這篇論文。投影片要能印出來，影片請帶我逐步看懂架構圖。
+**Guided · Paper walkthrough**
+
+```text
+Make printable slides for this paper. In the video, walk me through
+the architecture diagram one component at a time.
+```
+
+For a walkthrough, the agent estimates the length from the explanation, measured narration and reading pauses. You can ask for a shorter or deeper version after watching the draft.
+
+**Static · Recorded lecture**
+
+```text
+Turn these lecture notes into slides and a narrated video.
+Hold each slide still while you explain it. Change the image only
+when you move to the next slide.
+```
 
 The agent traces claims to figures, tables and citations. For related work, it uses original diagrams where permitted and explains which limitation motivates the next method. Text and simple shapes can remain editable. Complex plots, equations and source figures may be images. See [authoring and timing](skills/research-talk/references/authoring.md) and [PowerPoint conversion](skills/research-talk/references/powerpoint.md).
 
-## Example runs
-
-These three drafts were generated with Gemini Neon High. The first two used the same thesis. The walkthrough had no preset duration.
-
-| Brief | Format | Video length | Slides | Clicks |
-| --- | --- | ---: | ---: | ---: |
-| 7-minute conference talk in English | Animated | 6m 55s | 10 | 20 |
-| 30-minute thesis defense in Mandarin | Animated | 28m 31s | 22 | 68 |
-| [LoopFormer](https://arxiv.org/abs/2602.11451) walkthrough in Mandarin | Guided | 17m 38s | 11 | 0 |
-
-Durations come from the MP4s. Click counts come from the PowerPoint animation XML. The walkthrough has zero clicks because the video carries the visual guidance. Target-player playback review is pending for all three examples.
-
 ## Edit a talk
 
-Ask the agent to **open Edit Studio** for the generated `project/` folder. Keep this folder when you move or archive a talk. Studio reads the Hyperframes source and timeline. A standalone PPTX or PDF needs a separate reconstruction step.
+In the same chat where you created the talk, ask your agent to open the editor.
+
+```text
+Use /edit-studio to open this talk so I can edit the slides and adjust the timing.
+```
+
+In a new chat, replace the example path with the path to your generated `project/` folder.
+
+```text
+Use /edit-studio to open ~/talks/thesis-defense/project/ so I can edit my thesis defense slides.
+```
+
+Keep the `project/` folder when you move or archive a talk. Studio reads the Hyperframes source and timeline. A standalone PPTX or PDF needs a separate reconstruction step.
 
 1. **投影片 · Slides** — Drag text or focus boxes, resize with the corner handle, double-click plain text to edit it and adjust border colors. Background and decoration layers marked in the source stay out of the selection.
 2. **影片 · Video** — Play the rendered MP4 for the base version. Switching views keeps the current time.
@@ -172,7 +167,10 @@ Ask the agent to **open Edit Studio** for the generated `project/` folder. Keep 
 
 Use the outline to reorder scenes or change pacing. For a change that affects only one animation step, select the element and describe the change to the agent. Dragging it shifts its entire animation.
 
-> 第 5 頁先讓觀眾看完寫入步驟，再同時標出四個讀取位置。縮短相關工作，整場維持在七分鐘內。
+```text
+On slide 5, finish the write step before highlighting all four reads together.
+Shorten the related work section to keep the talk under seven minutes.
+```
 
 Studio saves the draft locally. **執行 / Run** queues a version for the connected agent to process. If the agent is offline, resume the session in chat to pick up the queued request. The original project stays intact.
 
@@ -210,12 +208,14 @@ Open the URL printed by the server, normally [localhost on port 4810](http://127
 2. Capture each listed stop in the target application. Watch transitions between stops and check the direction of movement, small labels, equations and narration. When PowerPoint is the target, LibreOffice can help diagnose layout problems while PowerPoint playback remains pending.
 3. Follow the [release checklist](skills/research-talk/references/release.md) to compare captures against video frames and record the review. The reviewer confirms motion and content. Recheck after edits.
 
-For development, run `python3 -m unittest discover -s tests` to exercise timing and synthetic playback checks.
+## License
 
-Original code by Shunit Haviv Hakimi, distributed under the [MIT license](LICENSE).
+Copyright © 2026 [shangfuu](https://github.com/shangfuu). Research Talk and Edit Studio are available under the [MIT License](LICENSE).
+
+The MIT License covers the code and documentation in this repository. Third-party materials in the demo and in presentations you create retain their own licenses.
 
 ## Demo credits
 
-The demo uses Figure 1a and the opening page of [LoopFormer](https://arxiv.org/abs/2602.11451) by Ahmadreza Jeddi, Marco Ciccone and Babak Taati (ICLR 2026). The animated paths illustrate the presentation controls.
-
-Music by [Sascha Ende](https://ende.app), *Happy Beats / Business Moves Vol. 12* ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The track was trimmed, faded and mixed with interface sounds.
+- **Paper and figure.** The demo shows the first page and Figure 1a of [LoopFormer](https://arxiv.org/abs/2602.11451) by Ahmadreza Jeddi, Marco Ciccone and Babak Taati ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). We cropped the figure and added labels and animated highlights.
+- **Music.** *Happy Beats / Business Moves Vol. 12* by [Sascha Ende](https://ende.app) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). We trimmed the track, added fades and mixed in interface sounds.
+- **Sound effects.** [Interface Sounds](https://kenney.nl/assets/interface-sounds) by Kenney ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)).

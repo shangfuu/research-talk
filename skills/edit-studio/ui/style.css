@@ -289,3 +289,24 @@ textarea.grow { field-sizing: content; min-height: 36px; max-height: 360px; resi
 #views { align-self:center; margin:6px; align-items:center; gap:6px; }
 #viewHint { padding:0 10px; }
 #editText { width:100%; }
+
+#language {
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  padding: 5px 7px;
+  cursor: pointer;
+}
+#language:focus-visible { outline: 2px solid var(--acc); }
+#top { white-space: nowrap; }
+@media (max-width: 1150px) {
+  #top { gap: 7px; }
+  #top .brand span { display: none; }
+}
+@media (max-width: 960px) {
+  #top #base { display: none; }
+  #top #agentState { max-width: 100px; overflow: hidden; }
+}

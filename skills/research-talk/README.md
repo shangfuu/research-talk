@@ -8,7 +8,7 @@ Give your agent a PDF, an arXiv link or an Overleaf project. Research Talk build
 
 ## Install
 
-Choose one method to install **Research Talk** and **Edit Studio** together. The GitHub examples require repository access and both skills on the default branch. For a PR, see [local testing](../../README.md#test-a-local-checkout).
+Choose one method to install **Research Talk** and **Edit Studio** together. The GitHub examples require repository access and both skills on the default branch.
 
 ### From GitHub in Codex chat
 
@@ -47,9 +47,9 @@ Add `-a codex` or `-a claude-code` to choose an agent directly. Use `-p` for thi
 
 ### By hand
 
-From a downloaded or cloned repository, copy the complete `skills/research-talk/` and `skills/edit-studio/` folders into the same skills directory. Use `~/.codex/skills/` for a default Codex installation or `~/.claude/skills/` for Claude Code. See [manual installation](../../README.md#install-manually) for copy commands.
+From a downloaded or cloned repository, copy the complete `skills/research-talk/` and `skills/edit-studio/` folders into the same skills directory. Use `~/.codex/skills/` for a default Codex installation or `~/.claude/skills/` for Claude Code.
 
-After any method, start a fresh session and check the [rendering requirements](../../README.md#rendering-requirements) before your first export.
+After installation, [start your first talk](../../README.md#try-it).
 
 ## Try a prompt
 
@@ -63,7 +63,11 @@ For a fixed time slot, the agent budgets for speech, demos and pauses. It can mo
 
 ### Thesis defense
 
-> 用這份碩論準備 30 分鐘口試。用繁體中文講解，保留英文技術名詞。介紹相關研究時，請用原論文的架構圖說明方法差異，再用消融實驗解釋設計選擇。附上逐頁講稿。
+```text
+Prepare a 30-minute defense from this thesis. Explain the related work
+with the original architecture figures. Use ablations to justify the
+design choices and include speaker notes for every slide.
+```
 
 The agent organizes the defense into chapters and traces claims back to source figures, tables and citations. Where permitted, it uses original diagrams from related work and credits them on the slide.
 
