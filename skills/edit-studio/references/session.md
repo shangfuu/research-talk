@@ -32,7 +32,7 @@ bash <research-talk-dir>/scripts/setup.sh
 
 1. **Start the editor** so it keeps running after the command returns (use your agent's background-process feature, or `nohup … &`):
    ```bash
-   nohup node <skill-dir>/scripts/serve.mjs --project <project> [--config <pptx.config.json>] [--video <existing.mp4>] [--stops <file>] [--render-cmd "…"] [--pptx-cmd "…"] > /tmp/edit-studio.log 2>&1 &
+   nohup node <skill-dir>/scripts/serve.mjs --project <project> [--config <pptx.config.json>] [--video <existing.mp4>] [--deck <existing.pptx>] [--stops <file>] [--render-cmd "…"] [--pptx-cmd "…"] > /tmp/edit-studio.log 2>&1 &
    ```
    It opens the browser and prints the URL and the **runs folder** (default `<project>/../edit-studio/`). Read the log to get both. Tell the user the URL and what they can do there (below). If the port is busy, it says so — an earlier studio is probably still running; reuse it or pass `--port`.
 
@@ -103,3 +103,9 @@ bash <research-talk-dir>/scripts/setup.sh
 - The preview shows one scene at a time, like the pptx pages. Scenes that overlap in time (parallel tracks) are previewed separately; the master composition in `index.html` itself is not editable.
 - An element is identified by a CSS path; if a prompt restructures a scene, earlier layout edits on that scene may no longer match. `build.mjs` drops the ones that match nothing (with headless Chrome) and reports them, but an edit that now matches a different element is not caught: when you change structure, check the run's edits (`drop-edit.mjs --list`) against the new markup, and say so.
 - Double-click plain leaf text to edit. Use a scoped prompt for rich text, formulas or scripted counters.
+
+## Verify saved outputs
+
+When opening an existing project, supply its config. The server imports a sibling `deck.pptx` alongside a matching movie or accepts an explicit `--deck` on initial import. Paired builds run `verify.py` automatically. In Stage, **Verify** shows the saved export, including its rendered scene, MP4 and available player frames. Choose **Re-verify** to collect fresh captures. The current inspector draft is excluded until Run finishes.
+
+Filter by **Check reveals** first. **Ask agent to fix** prepares a scene prompt at the selected time. The user can adjust and save it before choosing Run. Read the base report and inspect the relevant images before editing. A difference can come from player font substitution, so confirm the problem before altering slide content. Follow the [verification instructions](../../research-talk/references/release.md) for the actual target player.

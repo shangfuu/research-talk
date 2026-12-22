@@ -155,6 +155,8 @@ if (req.note) console.log(`note from the user: ${req.note}`);
 console.log(`project copy for this version: ${project}`);
 console.log("Edit only files inside that copy. Layout / hide / freeze / stops / notes are already in request.json and get applied by build.mjs — do not apply them yourself.");
 if (prompts.length) {
+  const report = path.join(RUNS, req.base, "out", "verify", "results.json");
+  if (fs.existsSync(report)) console.log("Base playback diagnostics (inspect for verification fixes): " + report);
   console.log(`\nPROMPTS (${prompts.length}) — change the composition source so each one is done:`);
   prompts.forEach((p, i) => {
     const sc = proj.scenes.find((s) => s.id === p.scene);

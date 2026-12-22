@@ -42,3 +42,7 @@ claude plugin install research-talk@research-talk
 ```
 
 Run `python3 -m unittest discover -s tests` from the repository root to exercise timing and synthetic playback checks.
+
+## Repairing a shifted label
+
+If Verify shows text sitting at the bottom of a tall single-line callout in Impress, inspect the CSS line height and whitespace. When the author used the full box height for line spacing, try a normal line height with flex centering and preserve intentional spacing with `white-space: pre`. Keep the text editable. Rebuild both outputs and inspect the slide as well as the click change. A better match in one region can still leave differences elsewhere.
