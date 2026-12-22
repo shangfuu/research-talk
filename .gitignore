@@ -1,26 +1,20 @@
-# OS / editor cruft
-.DS_Store
-**/.DS_Store
+# Generated talks and preview data
+research-talk-output*/
+renders/
+.waveform-cache/
+.thumbnails/
 
-# Python
-__pycache__/
-**/__pycache__/
+# Python build and test files
 *.pyc
-.venv/
-**/.venv/
+__pycache__/
 .uv-cache/
+.venv/
 
-# Local tooling / machine config
-.playwright-mcp/
-.agents/
+# Local agent state and machine settings
 skills-lock.json
+.agents/
 .claude/
-
-# HyperFrames render artifacts + heavy composition sources (never committed)
-**/research-talk-output*/
-**/renders/
-**/.thumbnails/
-**/.waveform-cache/
-
 .codesk
 .fireside/
+.playwright-mcp/
+.DS_Store

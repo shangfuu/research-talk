@@ -1,39 +1,31 @@
 name: CI
-
-on:
-  push:
-    branches: [main]
-    paths: [README.md, skills/**, tests/**, scripts/**, plugin.json, .claude-plugin/**, .codex-plugin/**, .github/workflows/**]
-  pull_request:
-    branches: [main]
-    paths: [README.md, skills/**, tests/**, scripts/**, plugin.json, .claude-plugin/**, .codex-plugin/**, .github/workflows/**]
-
 permissions:
   contents: read
 
+on:
+  pull_request:
+    branches: [main]
+    paths: [skills/**, scripts/**, tests/**, .github/workflows/**, .claude-plugin/**, .codex-plugin/**, plugin.json, README.md, LICENSE, .gitattributes, .gitignore]
+  push:
+    branches: [main]
+    paths: [skills/**, scripts/**, tests/**, .github/workflows/**, .claude-plugin/**, .codex-plugin/**, plugin.json, README.md, LICENSE, .gitattributes, .gitignore]
+
 jobs:
   check:
-    name: Sanity checks
     runs-on: ubuntu-latest
+    name: Sanity checks
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Verify documentation and installed skills
-        run: node scripts/check-docs.mjs
-
-      - name: Install research test dependencies
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - name: Check links, skill entry points and JavaScript
+        run: |
+          node scripts/check-docs.mjs
+          for file in skills/edit-studio/ui/*.js skills/*/scripts/*.mjs; do node --check "$file"; done
+          node --test tests/studio-language.test.mjs
+      - name: Test presentation timing and playback review
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           python3 -m pip install python-pptx pillow lxml
-
-      - name: Exercise timing and playback review
-        run: |
           python3 -m unittest discover -s tests
-          for file in skills/edit-studio/ui/*.js skills/*/scripts/*.mjs; do node --check "$file"; done
