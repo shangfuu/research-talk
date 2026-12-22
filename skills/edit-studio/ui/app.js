@@ -129,6 +129,52 @@ $("views").onclick = ev=>{
   for(const b of $("views").querySelectorAll("button")) b.setAttribute("aria-selected",String(b.dataset.view===view));
   preview(); fit(); drawBoxes();
 };
+// The report describes exported files, never edits waiting in the inspector.
+$("verifyBtn").onclick = async () => {
+  if (!draft || !S) return;
+  const id = draft.base, version = S.runList.find(r => r.id === id);
+  if (!version?.outputs.pptx || !version.outputs.video?.endsWith("/talk.mp4")) {
+    return toast(tr("先勾選影片和 PPTX，再按執行產生配對檔案。"), 5000);
+  }
+  if (playing) await togglePlay();
+  const d = modal(`<div class="row"><h4>${tr("驗證")} · ${esc(id)}</h4>
+    <span class="spacer"></span><button id="checkAgain"></button>
+    <button id="closeVerify">${tr("關閉")}</button></div>
+    <p class="muted"></p><iframe id="verifyFrame" title="${tr("驗證")}" hidden></iframe>`, true);
+  const frame = $("verifyFrame"), check = $("checkAgain"), status = d.querySelector("p");
+  const show = url => {
+    status.textContent = tr("驗證已輸出的 {0}，不含未輸出的修改。", id);
+    check.textContent = url ? tr("重新比對") : tr("開始比對");
+    if (url) {
+      frame.src = url + "?lang=" + document.documentElement.lang;
+      frame.dataset.version = id;
+      frame.hidden = false;
+    }
+  };
+  show(version.outputs.verification);
+  $("closeVerify").onclick = closeModal;
+  check.onclick = async () => {
+    check.disabled = true;
+    frame.hidden = true;
+    status.textContent = tr("正在擷取並比對畫面…");
+    try {
+      const result = await api("/api/verify", {method:"POST", body:{id}});
+      show(result.url);
+    } catch (err) { status.textContent = err.message; }
+    finally { check.disabled = false; }
+  };
+};
+window.addEventListener("message", async ev => {
+  const frame = $("verifyFrame"), item = ev.data;
+  if (!frame || frame.hidden || ev.origin !== location.origin || ev.source !== frame.contentWindow ||
+      item?.kind !== "verify-fix" || frame.dataset.version !== draft.base || !Number.isFinite(item.time)) return;
+  if (sceneAt(item.time)?.id !== item.scene) return;
+  closeModal();
+  await seek(item.time);
+  scenePrompt();
+  $("pText").value = tr("請檢查第 {0} 頁 {1} 秒的 {2} 與 MP4 差異。請先查看驗證報告，修正來源並重新驗證，保留原先的講解順序。", item.page, item.time, item.source);
+});
+
 let seekN = 0, lastScene = null;
 async function seek(t) {
   T = clamp(t, 0, TOTAL - 0.001);

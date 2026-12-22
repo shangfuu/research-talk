@@ -310,3 +310,4 @@ textarea.grow { field-sizing: content; min-height: 36px; max-height: 360px; resi
   #top #base { display: none; }
   #top #agentState { max-width: 100px; overflow: hidden; }
 }
+#verifyFrame { display: block; width: 100%; height: 68vh; border: 0; border-radius: var(--r); }

@@ -151,17 +151,27 @@ try {
 
   if (opts.video && !pptxNeedsVideo) await renderVideo();
 
+  const paired = fs.existsSync(deck) && fs.existsSync(video);
   if (opts.pptx || opts.video) {
     const scripts = researchScripts();
     if (!scripts) throw new Error("install research-talk alongside edit-studio");
-    step("checking draft structure and timeline");
-    await run(process.env.PYTHON || "python3", [path.join(scripts, "review.py"), OUT, dst, cfgFile], {log:path.join(WORK, "review.log")});
+    step(paired ? "comparing playback frames" : "checking draft structure and timeline");
+    await run(process.env.PYTHON || "python3", [path.join(scripts, paired ? "verify.py" : "review.py"), OUT, dst, cfgFile], {log:path.join(WORK, "review.log")});
   }
   const deckLine = summary && `${summary.slides} slides, ${summary.notes} with notes, ${summary.clicks} clicks, ${summary.movies} movies (${summary.pipeline === "project" ? "the project's pptx command" : "plain research-talk"})`;
   setStatus(RUNS, id, { state: "done", step: "草稿已建立，待播放驗證", deck: summary }, deckLine ? `done · deck: ${deckLine}` : "done");
   console.log(`DRAFT ${id}`);
   if (opts.pptx) console.log(`  pptx:  ${deck}\n         ${deckLine}`);
   if (opts.video) console.log(`  video: ${video}`);
+  if (paired) {
+    const file = path.join(OUT, "verify", "results.json");
+    const result = readJSON(file);
+    if (result) {
+      console.log("  Playback report:", path.join(OUT, "verify", "index.html"));
+      console.log("  Target:", result.target, "· captured with:", result.player?.version || "no player");
+      console.log("  Inspect flags before delivery:", JSON.stringify(result.stats));
+    }
+  }
   if (opts.pptx) console.log("Playback verification required before release.");
 } catch (e) {
   const msg = String(e.message || e);

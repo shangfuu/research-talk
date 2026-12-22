@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playback review · Research Talk</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1421;color:#eff5ff;font:15px/1.5 system-ui,sans-serif}main{max-width:1600px;margin:auto;padding:3vw}header,nav,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.04em;margin:0}small,footer,#note{color:#a8bdd6}small{font:600 12px monospace;letter-spacing:.1em}
+button,select{background:#1a293e;color:inherit;border:1px solid #3c506a;border-radius:7px;padding:9px 13px;font:inherit;cursor:pointer}select{max-width:100%}button:hover,button.on{background:#2d56cf}button:disabled{opacity:.45;cursor:default}nav{margin:14px 0}.bar{justify-content:space-between;margin:18px 0}
+figure{margin:0;min-width:0}section{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}img{display:block;width:100%;aspect-ratio:16/9;background:#162233;object-fit:contain;border-radius:6px}figcaption{font-weight:600;margin-bottom:7px}a{color:inherit}#alert,.warn{color:#ffb18e}#alert{overflow-wrap:anywhere;white-space:pre-wrap}.ok{color:#72e4c1}#result{font-weight:600}footer{margin-top:16px}details{margin-top:14px}summary{cursor:pointer}#strip{display:flex;flex-wrap:wrap;gap:5px}#strip button{font:13px monospace;padding:6px 8px}#strip .on{outline:2px solid #e2edff}
+@media(max-width:720px){section{grid-template-columns:1fr}main{padding:16px}}
+@media(min-width:721px) and (max-height:760px){main{padding:14px}h1{font-size:22px}nav,.bar,#note{margin:7px 0}#strip{max-height:70px;overflow:auto}button,select{padding:5px 9px}}
+</style>
+<main><header><div><small>RESEARCH TALK / DRAFT</small><h1>Playback review</h1></div><div id="target"></div></header>
+<p id="note"></p><div id="alert"></div><nav><button id="pptx"></button><button id="html"></button><select id="filter"><option value="all">All stops</option><option value="warn">Differences</option><option value="change">Check reveals</option><option value="missing">Missing captures</option></select></nav>
+<div id="strip"></div><div class="bar"><strong id="location"></strong><span><button id="prev">←</button> <button id="next">→</button></span></div>
+<section id="images"></section><div class="bar"><span id="result"></span><button id="fix" hidden>Ask agent to fix…</button></div>
+<footer id="legend"></footer></main>
+<script>
+const data=/*REPORT*/;
+const el=id=>document.getElementById(id), zh=new URLSearchParams(location.search).get('lang')==='zh-Hant'
+const t=(en,tw)=>zh?tw:en
+const player=data.player?.version||t('No player captured','未擷取播放器')
+el('target').textContent=t('Target','目標')+' · '+data.target+'    ·    '+t('Captured with ','實測 ')+player
+el('note').textContent=t('Selected stops only. Check transitions, audio and content separately. This report does not approve a release.','僅比對指定停點。轉場、聲音和內容仍需另外確認。此報告不代表已通過發布驗證。')
+el('alert').textContent=[data.player?.player!==data.target
+ ?t('Target player check pending.','目標播放器尚未驗證。'):'',...Object.values(data.problems)].filter(Boolean).join('\n')
+el('legend').textContent=t('Orange pixels show differences at 4× contrast. A stop is flagged when mean RGB error reaches 9 across the frame or 32 in any of 48 tiles. Click images to inspect at full size.','橘色為放大四倍的差異。任一色頻全圖平均差達 9，或 48 個區塊中任一區達 32，便會標記。點圖可放大。')
+if(zh){document.documentElement.lang='zh-Hant';document.querySelector('h1').textContent='播放比對';el('fix').textContent='請 agent 修正…';['全部停點','有差異','檢查揭示順序','缺少畫面'].forEach((v,i)=>el('filter').options[i].textContent=v)}
+const query=new URLSearchParams(location.search)
+let key=data.player&&query.get('view')!=='html'?'pptx':'html',selected=0,list=[]
+const uncertain=m=>m?.change&&m.change.status!=='aligned'
+const name=k=>k==='pptx'?(data.player?.player||'PPTX'):'HTML'
+function picture(title,file){
+ const fig=document.createElement('figure'),cap=document.createElement('figcaption')
+ cap.textContent=title;fig.append(cap)
+ if(file){const a=document.createElement('a'),img=new Image();a.href=img.src=file;a.target='_blank';a.rel='noopener';img.alt=title;a.append(img);fig.append(a)}
+ else fig.append(t("No capture","沒有擷取畫面"))
+ el('images').append(fig)
+}
+function render(){
+ for(const k of ['pptx','html']){
+  const s=data.stats[k];el(k).textContent=name(k)+' ↔ MP4   ·   '+s.checked+'/'+s.total+' '+t('checked','已比對')+'   ·   '+s.flagged+' '+t('flagged','有差異')
+  el(k).classList.toggle('on',key===k);el(k).onclick=()=>{key=k;selected=0;render()}
+ }
+ list=data.frames.map((f,i)=>i).filter(i=>{
+  const f=data.frames[i],m=f[key],v=el('filter').value
+  return (key==='html'||f.player!==null)&&(v==='all'||(v==='missing'?!m:v==='change'?uncertain(m):m&&!m.match))
+ })
+ selected=Math.min(selected,Math.max(0,list.length-1))
+ const counts=data.stats[key]
+ el('filter').options[2].textContent=t('Check reveals','檢查揭示順序')+' ('+(counts.review+counts.small)+'/'+counts.changes+')'
+ el('strip').replaceChildren();el('images').replaceChildren();el('fix').hidden=true
+ el('prev').disabled=!selected;el('next').disabled=selected>=list.length-1
+ el('result').textContent=''
+ if(!list.length){el('location').textContent=t('No stops in this filter','沒有符合的停點');return}
+ list.forEach((i,j)=>{
+  const f=data.frames[i],m=f[key],b=document.createElement('button')
+  b.textContent=f.page+(data.mode==='animated'||key==='html'?'.'+f.step:'')
+  b.className=(m?.match&&!uncertain(m)?'ok':'warn')+(j===selected?' on':'');b.onclick=()=>{selected=j;render()};el('strip').append(b)
+ })
+ const active=el('strip').querySelector('.on')
+ if(active)el('strip').scrollTop=active.offsetTop-el('strip').firstChild.offsetTop
+ const i=list[selected],f=data.frames[i],m=f[key]
+ el('location').textContent=t('Slide ','投影片 ')+f.page+'   /   '+f.scene+'   ·   '+f.time.toFixed(2)+' s'
+ picture('MP4','video-'+i+'.png')
+ picture(name(key),m?(key==='pptx'?'captures/player-'+f.player+'.png':'html-'+i+'.png'):null)
+ if(m){
+  picture(t('Difference','差異圖'),key+'-diff-'+i+'.png')
+  el('result').textContent=(m.match?t('Within tolerance','容許範圍內'):t('Review difference','請檢查差異'))+'   ·   '+t('mean','全圖')+' '+m.mean+'   /   '+t('peak tile','最大區塊')+' '+m.peak
+  el('result').className=m.match?'ok':'warn'
+  if(m.change){
+   const labels={small:t('Too little change to judge','變化太小，需確認'),aligned:t('Change regions align','變動區域相符'),review:t('Check the reveal','檢查揭示順序')}
+   el('result').textContent+='  ·  '+labels[m.change.status]
+   if(uncertain(m))el('result').className='warn'
+   const prev=data.frames[i-1]
+   picture(t('Previous stop','上個停點')+' · '+name(key),key==='pptx'?'captures/player-'+prev.player+'.png':'html-'+(i-1)+'.png')
+  }
+  if(m.change?.recall!==undefined)el('result').textContent+=' · '+t('coverage','覆蓋率')+' '+Math.round(100*m.change.recall)+'%'
+  el('fix').hidden=parent===window||(m.match&&!uncertain(m))
+  el('fix').onclick=()=>parent.postMessage({kind:'verify-fix',scene:f.scene,time:f.time,page:f.page,step:f.step,source:name(key)},location.origin)
+ }else el('result').textContent=t('Not checked','未比對')
+}
+el('prev').onclick=()=>{selected--;render()};el('next').onclick=()=>{selected++;render()}
+el('filter').onchange=()=>{selected=0;render()}
+if (['change','warn','missing'].includes(query.get('filter'))) el('filter').value=query.get('filter')
+render()
+if(query.has('frame')) {selected=Math.max(0,list.indexOf(Number(query.get('frame'))));render()}
+</script></html>

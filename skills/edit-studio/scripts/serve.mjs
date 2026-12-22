@@ -3,15 +3,16 @@
 // folder; the agent that started the studio picks it up with wait.mjs.
 //
 // usage: node serve.mjs --project <hyperframes project dir> [--runs <dir>] [--config <pptx.config.json>]
-//                      [--port 4810] [--render-cmd "<cmd with {project} {out}>"] [--plan <research-plan.md>] [--no-open]
+//                      [--deck <existing.pptx>] [--port 4810] [--render-cmd "<cmd with {project} {out}>"] [--plan <research-plan.md>] [--no-open]
 //                      [--pptx-cmd "<cmd with {project} {video} {out} {config}>"] [--stops <index.html | stops.json>]
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import {
   parseArgs, readJSON, writeJSON, findRuns, runIds, nextRunId, readProject, scenePage, baseNotes, copyDir, UI_DIR, pidAlive, studioFiles,
-  findPlan, baseOutline, readConfig, readStops, withManifest,
+  researchScripts, findPlan, baseOutline, readConfig, readStops, withManifest,
 } from "./lib.mjs";
 import { dropEdits } from "../ui/edits-css.js";
 
@@ -56,6 +57,23 @@ if (!fs.existsSync(path.join(RUNS, "v000", "project", "index.html"))) {
   writeJSON(path.join(RUNS, "v000", "request.json"), { id: "v000", base: null, created: new Date().toISOString(), note: "original project", edits: {}, prompts: [] });
   writeJSON(path.join(RUNS, "v000", "status.json"), { state: "done", step: "original project", log: [], outputs: {} });
 }
+// Old sessions kept only the MP4. Import its sibling deck only if the video still matches.
+const initialOut = path.join(RUNS, "v000", "out");
+if (!fs.existsSync(path.join(initialOut, "deck.pptx"))) {
+  const movie = args.video ? path.resolve(args.video) : path.resolve(studio.project, "../out/talk.mp4");
+  const deck = args.deck ? path.resolve(args.deck) : path.join(path.dirname(movie), "deck.pptx");
+  const saved = path.join(initialOut, "talk.mp4");
+  async function hash(file) {
+    const digest = createHash("sha256");
+    for await (const chunk of fs.createReadStream(file)) digest.update(chunk);
+    return digest.digest("hex");
+  }
+  if (fs.existsSync(deck) && (args.deck || (fs.existsSync(movie) && fs.existsSync(saved) &&
+      await hash(movie) === await hash(saved)))) {
+    fs.mkdirSync(initialOut, {recursive:true});
+    fs.copyFileSync(deck, path.join(initialOut, "deck.pptx"));
+  }
+}
 const draftFile = path.join(RUNS, "draft.json");
 if (!readJSON(draftFile)) writeJSON(draftFile, emptyDraft("v000"));
 else if (importedStops) {
@@ -94,6 +112,7 @@ function runsState() {
     const movies = fs.existsSync(out) ? fs.readdirSync(out).filter(f => f.endsWith(".mp4")) : [];
     const movie = movies.includes("talk.mp4") ? "talk.mp4" : movies.length === 1 ? movies[0] : null;
     const outputs = {
+      verification: fs.existsSync(path.join(out, "verify", "index.html")) ? `/files/${id}/out/verify/index.html` : null,
       video: movie ? `/files/${id}/out/${encodeURIComponent(movie)}` : null,
       pptx: fs.existsSync(path.join(out, "deck.pptx")) ? `/files/${id}/out/deck.pptx` : null,
     };
@@ -161,6 +180,24 @@ const body = (req) => new Promise((ok, bad) => { let s = ""; req.on("data", (c) 
 const inside = (root, p) => { const r = path.resolve(root, p); return r === root || r.startsWith(root + path.sep) ? r : null; };
 const validRun = (id) => /^v\d{3,}$/.test(id) && fs.existsSync(path.join(RUNS, id));
 
+const verifying = new Set();
+async function verifyPair(id) {
+  const scripts = researchScripts();
+  if (!scripts) throw new Error("Install research-talk alongside edit-studio");
+  const dir = path.join(RUNS, id), out = path.join(dir, "out");
+  const project = path.join(dir, id === "v000" ? "project" : "baked");
+  const cfg = path.join(dir, "pptx.config.json");
+  if (id === "v000") writeJSON(cfg, studio.config);
+  await new Promise((resolve, reject) => {
+    const child = spawn(process.env.PYTHON || "python3",
+      [path.join(scripts, "verify.py"), out, project, cfg], {stdio:["ignore","ignore","pipe"]});
+    let detail = "";
+    child.stderr.on("data", buf => { detail = (detail + buf).slice(-600); });
+    child.on("error", reject);
+    child.on("close", code => code === 0 ? resolve() : reject(new Error(detail || "Verification failed")));
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://x");
@@ -187,6 +224,20 @@ const server = http.createServer(async (req, res) => {
     let m;
     if ((m = p.match(/^\/api\/project\/(v\d{3,})$/))) return validRun(m[1]) ? sendJSON(res, 200, projectInfo(m[1])) : sendJSON(res, 404, { error: "no such version" });
 
+    if (p === "/api/verify" && req.method === "POST") {
+      if (req.headers.origin !== "http://" + req.headers.host ||
+          !req.headers["content-type"]?.startsWith("application/json")) return sendJSON(res, 403, {});
+      const { id } = await body(req);
+      const version = runsState().find(r => r.id === id);
+      if (!version || version.state !== "done" || !version.outputs.pptx || !version.outputs.video?.endsWith("/talk.mp4"))
+        return sendJSON(res, 400, {error: "Build both deck.pptx and talk.mp4 first."});
+      if (verifying.has(id)) return sendJSON(res, 409, {error: "Verification already running"});
+      verifying.add(id);
+      try {
+        await verifyPair(id);
+        return sendJSON(res, 200, {url: `/files/${id}/out/verify/index.html`});
+      } finally { verifying.delete(id); }
+    }
     if (p === "/api/draft" && req.method === "PUT") {
       const d = await body(req);
       const cur = readJSON(draftFile);

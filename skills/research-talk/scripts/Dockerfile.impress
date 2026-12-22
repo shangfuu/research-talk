@@ -1,0 +1,4 @@
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-impress libreoffice-gtk3 openbox python3-uno python3-pil xvfb xauth fonts-liberation fonts-noto-cjk fonts-crosextra-carlito xdotool && rm -rf /var/lib/apt/lists/*
+ENV SAL_USE_VCLPLUGIN=gtk3

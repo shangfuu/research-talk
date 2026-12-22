@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 from lxml import etree as ET
 
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageStat, ImageFilter
 
 
 def require(ok, message):
@@ -42,6 +42,44 @@ def inspect(deck, expected, mode):
             require(sum(e.get("nodeType") == "clickEffect" for e in nodes) == clicks, name+" click mismatch")
             if mode != "animated":
                 require(not nodes and root.find("{*}transition") is None, name+" must be static")
+
+
+def change_mask(before, after):
+    """Mark regions changed by a click, suppressing video compression noise."""
+    delta = ImageChops.difference(before, after)
+    channels = delta.split()
+    strongest = ImageChops.lighter(ImageChops.lighter(*channels[:2]), channels[2])
+    # Eight-pixel cells, with at least a few significantly changed pixels.
+    return strongest.point(lambda v: 255 if v >= 38 else 0).resize(
+        (120, 68), Image.Resampling.BOX).point(lambda v: 255 if v >= 12 else 0)
+
+
+def click_difference(reference, observed):
+    """Compare where content changed, independently of static font substitutions."""
+    def count(mask):
+        return mask.histogram()[255]
+    def covered(mask, other):
+        return count(ImageChops.darker(mask, other.filter(ImageFilter.MaxFilter(3))))
+    a, b = count(reference), count(observed)
+    if max(a, b) < 4:
+        return dict(status="small", expected=a, observed=b)
+    recall = covered(reference, observed) / max(a, 1)
+    precision = covered(observed, reference) / max(b, 1)
+    status = "review" if min(recall, precision) < .65 else "aligned"
+    return dict(status=status, expected=a, observed=b, recall=round(recall, 3), precision=round(precision, 3))
+
+
+def frame_difference(ref, got):
+    """Common thresholds for candidate captures and final evidence, in RGB levels."""
+    def rgb(image):
+        return image.convert("RGB").resize((960, 540))
+    diff = ImageChops.difference(rgb(ref), rgb(got))
+    mean = max(ImageStat.Stat(diff).mean)
+    tiles = [(max(ImageStat.Stat(diff.crop((x, y, x+120, y+90))).mean), x, y)
+             for x in range(0, 960, 120) for y in range(0, 540, 90)]
+    peak, x, y = max(tiles)
+    return dict(match=mean < 9 and peak < 32, mean=round(mean, 3),
+                peak=round(peak, 3), tile=[x, y]), diff
 
 
 def review(folder, project, config, evidence=None):
@@ -85,6 +123,7 @@ def review(folder, project, config, evidence=None):
     require(proof.get("playerVersion") and proof.get("notes"), "missing player version or review notes")
     require(proof["playbackChecked"] is True and proof["contentChecked"] is True, "review incomplete")
     require(len(proof["captures"])==len(samples), "missing playback captures")
+    previous = None
     for sample, capture in zip(samples, proof["captures"]):
         path = evidence.parent/capture["file"]
         require(capture["sha256"]==digest(path), "changed capture")
@@ -92,11 +131,13 @@ def review(folder, project, config, evidence=None):
                                        "-frames:v","1","-f","image2pipe","-vcodec","png","-"])
         with Image.open(io.BytesIO(raw)) as ref, Image.open(path) as got:
             require(abs(got.width/got.height-ref.width/ref.height)<.02, "crop playback chrome first")
-            diff = ImageChops.difference(ref.convert("RGB").resize((960,540)),got.convert("RGB").resize((960,540)))
-            # Include local checks so a missing small callout cannot hide in the page average.
-            tiles = [diff.crop((x,y,x+120,y+90)) for x in range(0,960,120) for y in range(0,540,90)]
-            require(max(ImageStat.Stat(diff).mean)<9 and all(max(ImageStat.Stat(t).mean)<32 for t in tiles),
-                    f"frame mismatch {sample}")
+            metrics, _ = frame_difference(ref, got)
+            require(metrics["match"], f"frame mismatch {sample}")
+            pair = [im.convert("RGB").resize((960, 540)) for im in (ref, got)]
+            if previous and previous[0] == sample["page"]:
+                masks = [change_mask(a,b) for a,b in zip(previous[1],pair)]
+                require(click_difference(*masks)["status"] != "review", f"reveal mismatch {sample}")
+            previous = sample["page"], pair
     dest = folder.parent/"release"
     require(not dest.exists(), "use a fresh version for release")
     with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:

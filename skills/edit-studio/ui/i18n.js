@@ -1,5 +1,12 @@
 // Chinese source strings double as keys. Substitutions are data, never translation keys.
 const english = {
+  "驗證": "Verify",
+  "驗證已輸出的 {0}，不含未輸出的修改。": "Checking exported version {0}. Unsaved and unrendered changes are excluded.",
+  "先勾選影片和 PPTX，再按執行產生配對檔案。": "Select Video and PPTX, then choose Run to build both files.",
+  "開始比對": "Start comparison",
+  "重新比對": "Re-verify",
+  "正在擷取並比對畫面…": "Capturing and comparing frames…",
+  "請檢查第 {0} 頁 {1} 秒的 {2} 與 MP4 差異。請先查看驗證報告，修正來源並重新驗證，保留原先的講解順序。": "Check slide {0} at {1}s for the difference between {2} and MP4. Inspect the verification report, correct the source and re-verify while preserving the intended reveal order.",
   "畫面": "Stage",
   "大綱": "Outline",
   "基於": "Based on",
@@ -253,6 +260,7 @@ export function setupLanguage(refresh) {
 
 // Server diagnostics and free-form progress reports stay in their original language.
 const progress = new Map([
+  ["comparing playback frames", "正在比對播放畫面"],
   ["waiting for the agent", "等待 agent 接手"],
   ["copying the base version", "正在複製基礎版本"],
   ["preparing prompts", "正在準備 prompt"],
