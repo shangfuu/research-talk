@@ -1,182 +1,213 @@
-# brag + /brag-pptx + /brag-studio
+# Research Talk & Edit Studio
 
-This repo is [latent-spaces/brag](https://github.com/latent-spaces/brag) (the `/brag` and `/brag-slim` launch-video skills, MIT) plus two skills of our own:
+Turn a paper or an Overleaf project into an **editable PowerPoint deck and a narrated video**. Use the same research figures, speaker notes and animation sequence to rehearse a conference talk, defend a thesis or guide readers through a paper.
 
-- **`/brag-studio`** — a local web editor for a /brag video. Scrub the timeline, jump between click stops, drag / resize / hide / group elements, turn animations off, edit page splits and speaker notes, or right-click an element and leave a prompt. Press 執行 and the agent in your terminal applies it and renders a new version of both the video and the pptx.
-- **`/brag-pptx`** — turn a /brag video or Hyperframes slide deck into a native, editable PowerPoint with click-by-click animations. No embedded video. Use it when the venue can't run `index.html`, or when you need a deck people can edit afterwards.
+| Start with | Ask your agent | Skill |
+| --- | --- | --- |
+| A paper, thesis or experiment | “Build a seven-minute oral talk. Show the architecture before walking through the results.” | [Research Talk](skills/research-talk/README.md) |
+| An existing presentation project | “Open Studio. Move the focus box on slide 5 and shorten the related work section.” | [Edit Studio](skills/edit-studio/SKILL.md) |
 
-![brag-studio: the scene at the playhead, a selected group, a pending prompt, speaker notes per step and the two-level timeline](docs/assets/brag-studio/editor.png)
+Describe the task in chat. The agent can choose the skill and carry the project forward when you ask for revisions.
+
+[Research Talk user guide](skills/research-talk/README.md) · [Install](#install) · [Choose a format](#choose-a-format) · [Example runs](#example-runs) · [Edit a talk](#edit-a-talk) · [Verify playback](#verify-playback)
 
 ## Install
 
-The repo is private, so you need GitHub access to it (SSH key or `gh auth login`).
+Choose **one** installation method. Each method gives you **Research Talk** for creating presentations and **Edit Studio** for revising them.
 
-**Claude Code plugin** (installs `/brag`, `/brag-slim`, `/brag-pptx` and `/brag-studio`):
+| Method | When to use it |
+| --- | --- |
+| [Install from GitHub in chat](#install-from-github-in-chat) | Codex users who want to paste one prompt |
+| [Install the plugin](#install-the-plugin) | Codex and Claude Code users who manage plugins through a marketplace |
+| [Install with npx](#install-with-npx) | Install standalone skills for one project or across projects |
+| [Install manually](#install-manually) | Copy the files from an existing checkout or an offline ZIP |
 
-```bash
-/plugin marketplace add shangfuu/brag
-/plugin install brag@brag
-```
+GitHub installation requires access to `shangfuu/research-talk` and a branch containing both skills. The examples use `main`. Before the PR merges, [test a local checkout](#test-a-local-checkout) or copy the folders from the PR branch.
 
-**Just our skills, copied by hand** (brag-studio needs brag-pptx next to it):
+### Install from GitHub in chat
 
-```bash
-rsync -a --exclude '.DS_Store' skills/brag-pptx/ ~/.claude/skills/brag-pptx/
-rsync -a --exclude '.DS_Store' skills/brag-studio/ ~/.claude/skills/brag-studio/
-```
-
-Use your agent's skills folder instead of `~/.claude/skills/` for Codex, opencode and others (e.g. `~/.agents/skills/`). Restart the agent after copying. Like the other skills, both are also symlinked into `.claude/skills/`, `.agents/skills/` and `.opencode/skills/` for agents that discover skills from the project root.
-
-## /brag-studio walkthrough
-
-The screenshots below use the `swiss-grid` example that `npx hyperframes init` creates.
-
-### 1. Open the editor
-
-Point it at a Hyperframes project (for a /brag run that is `<output-dir>/composition/`):
+Paste this into Codex. The built-in `$skill-installer` can install both folders in one request.
 
 ```text
-/brag-studio open brag-output/composition in the editor
+Use $skill-installer to install both skills from https://github.com/shangfuu/research-talk
+Paths: skills/research-talk and skills/edit-studio
 ```
 
-The agent starts a local server, opens `http://127.0.0.1:4810/` in your browser, and then waits in the terminal for you to press 執行. The badge at the top right shows whether an agent is waiting.
-
-### 2. Find the moment you want to change
-
-- The **top row** of the timeline is the whole video, one block per scene. Click a scene to go there.
-- The **bottom track** is the current scene. Its numbered dots are the click stops (one click each in the pptx). Click a dot to jump to it, or use ← / → (stops), Shift+← / → (scenes) and space (play).
-- Drag a dot to move a stop, add one with **＋ 停點**, or right-click a dot to delete it or make it **start a new PowerPoint page** (the orange square ③ in the screenshot above).
-- The **speaker notes** panel has one box per step; the current step is highlighted.
-
-### 3. Edit the layout
-
-- Click an element to select it. Drag it to move it, drag the corner to resize it, or type exact numbers in the panel.
-- **Drag on empty space** to draw a box: every element fully inside it is selected (⌘-drag starts the box on top of an element). **Shift+click** or Shift+box adds more. **建立群組** (⌘G) saves them as a named group: one click then selects the whole group, and a double-click selects a single member.
-- These edits apply to the element for the whole scene: its animation still plays, just from the new position.
-
-### 4. Turn an effect off, or ask for a different one
-
-Right-click an element (or a group):
-
-<img src="docs/assets/brag-studio/context-menu.png" alt="right-click menu: 關閉動畫, 隱藏, 輸入 prompt, 解散群組, 重設" width="420">
-
-- **關閉動畫** keeps the element exactly as it looks at this moment, with no animation.
-- **隱藏** hides it.
-- **輸入 prompt…** describes any other change in words. The agent will make it in the HTML / GSAP:
-
-![the prompt dialog on the 3 OF 4 headline: "Count 3 OF 4 up from 0 OF 4 instead of fading it in"](docs/assets/brag-studio/prompt.png)
-
-Pending prompts are outlined in purple on the stage (`P1 待處理`). Everything you changed is listed under **這一版的修改**, where you can jump to it or remove it.
-
-### 5. Press 執行
-
-The page queues the draft as a new version. The agent in the terminal picks it up and gets a short brief for each prompt, with a screenshot that outlines the element in red:
+Or ask in Chinese.
 
 ```text
-RUN v002 · base v001 · video yes · pptx yes
-note from the user: count-up for 3 OF 4
-project copy for this version: brag-studio/v002/project
-
-PROMPTS (1) — change the composition source so each one is done:
-
-1. scene "graphics" · file brag-studio/v002/project/compositions/graphics.html
-   element: div.stat-value 「3 OF 4」
-   selector: [data-composition-id="graphics"]:not(:has([data-composition-id="graphics"])) #stat3 > div:nth-of-type(1)
-   time: 9.50 s in the video (9.50 s into the scene)
-   screenshot (outlined in red): brag-studio/v002/shots/p1.png
-   request: Count "3 OF 4" up from 0 OF 4 instead of fading it in
+請用 $skill-installer 從 https://github.com/shangfuu/research-talk
+安裝 skills/research-talk 和 skills/edit-studio 兩個技能。
 ```
 
-The agent edits only that version's copy of the project, reports each step, and runs `build.mjs`. That script applies your layout edits, stops and notes, then renders `brag.mp4` and builds `deck.pptx`. You can follow along in the page:
-
-![v002 being processed: the banner and the version list show the agent's progress, v001 is done with its video and pptx](docs/assets/brag-studio/running.png)
-
-This works with any agent that can run shell commands: Claude Code, Codex, opencode, pi or Antigravity.
-
-### 6. Check the new version, keep going
-
-When the build finishes, the editor switches to the new version. Each version shows its video (▶ 影片) and its pptx (⬇ pptx):
-
-![the finished v002 video, with 3 OF 4 counted up, played inside the editor](docs/assets/brag-studio/versions.png)
-
-Every run gets its own folder (`brag-studio/v001/`, `v002/`, …) with its source, edits, video and pptx. Nothing is overwritten, and **載入此版繼續編輯** takes you back to any version.
-
-### 7. Stop
-
-Press **結束 studio** (top right). The server stops and the agent stops waiting. If you just close the tab, the agent notices within about 15 seconds, stops waiting, and asks you in the terminal whether to continue (it reopens the page) or end. All versions stay in the runs folder, and starting `/brag-studio` again continues from there.
-
-How it works and its limits: [`skills/brag-studio/SKILL.md`](skills/brag-studio/SKILL.md). It needs everything brag-pptx needs, plus FFmpeg for the video.
-
-## What /brag-pptx produces
-
-- **Native shapes** — text, cards, boxes, table cells and bars become real PowerPoint text boxes and rectangles you can edit.
-- **Transparent images** — equations (KaTeX), plots, `<svg>` wiring and anything else that can't be a shape.
-- **Click animations** — every animation step of the source becomes one click (fade / wipe / letter-by-letter typing / motion path), with the original timing and delays.
-- **Speaker notes and audio** — narration lines or captions become notes; root-timeline audio clips can be embedded and played on their click.
-
-## Use /brag-pptx
-
-Point it at a Hyperframes project (the folder with `index.html` + `compositions/`, as `/brag` writes it):
-
-```text
-/brag-pptx turn brag-output/ into a PowerPoint
-```
-
-It picks one of two modes:
-
-- **manifest mode** — `index.html` carries a Hyperframes slideshow manifest; each fragment becomes one click. Most faithful; use it when a slides build of the deck exists.
-- **auto mode** — a plain /brag video. Every moment a scene holds still for ≥ 0.8 s becomes a click; captions become speaker notes.
-
-`/brag-slim` output (one page with a `renderFrame(t)` function) works too: the skill wraps the stage into per-scene compositions first. See [`skills/brag-pptx/SKILL.md`](skills/brag-pptx/SKILL.md).
-
-Under the hood there are four scripts in `skills/brag-pptx/scripts/`:
-
-| script | does |
-|---|---|
-| `setup.sh` | installs puppeteer-core + headless Chrome (reuses Hyperframes' Chrome) and python-pptx / lxml / Pillow into `~/.cache/brag-pptx`; idempotent |
-| `extract.mjs` | loads each scene in Chrome, splits it into units, samples the GSAP timeline at every click stop and every 0.1 s, screenshots image units |
-| `build_pptx.py` | builds the .pptx (shapes + animation XML + audio + notes); `--debug-static` writes one static slide per click state |
-| `check.py` | validates the animation XML, flags values caught mid-animation, renders contact sheets of the debug deck via LibreOffice |
-
-Optional `pptx.config.json` tunes page splits, wipe/typing selectors, font mapping, audio and notes — the keys are documented in `SKILL.md`.
-
-### Requirements
-
-- Node.js 22+ and Python 3
-- LibreOffice (for `check.py` contact sheets)
-- Fonts that exist on the presenting machine (defaults: Calibri, mono → Consolas)
-
-### Limits
-
-- Target is PowerPoint (Windows/Mac); Keynote and Google Slides are untested. Click through the deck once in PowerPoint before presenting.
-- Scale, counters and drawing-on strokes appear as end states, not tweens.
-- `<video>`, canvas animations, 3D transforms and anything outside the 1920×1080 stage are not converted.
-
-## /brag and /brag-slim
-
-Unchanged from upstream: `/brag` turns the project you built into a short launch video with music, motion and share copy, rendered with [Hyperframes](https://hyperframes.heygen.com/); `/brag-slim` is the single-file version for Opus 5.5, Sonnet 5.5 and Fable 5.2. Requirements: Node.js 22+, FFmpeg on `PATH`, `npx hyperframes`.
-
-For their full documentation see the [upstream README](https://github.com/latent-spaces/brag#readme) and [`skills/brag/SKILL.md`](skills/brag/SKILL.md).
-
-## What's in this repo
-
-- `skills/brag-pptx/` — **/brag-pptx** (ours)
-- `skills/brag-studio/` — **/brag-studio** (ours): `scripts/` (server, wait / status / drop-edit / build) and `ui/` (the editor page)
-- `skills/brag/`, `skills/brag-slim/` — upstream skills
-- `.claude/skills/`, `.agents/skills/`, `.opencode/skills/` — symlinks to `skills/*` for agent discovery
-- `.claude-plugin/`, `.codex-plugin/`, `plugin.json` — plugin manifests (upstream)
-- `examples/`, `docs/` — upstream benchmark sites and launch site
-- `docs/assets/brag-studio/` — the brag-studio screenshots in this README
-
-## Syncing with upstream
+<details>
+<summary>Run the same Codex installer from a terminal</summary>
 
 ```bash
-git remote add upstream git@github.com:latent-spaces/brag.git   # once
-git fetch upstream && git merge upstream/main
+python3 "${CODEX_HOME:-$HOME/.codex}/skills/.system/skill-installer/scripts/install-skill-from-github.py" \
+  --repo shangfuu/research-talk \
+  --path skills/research-talk skills/edit-studio
 ```
 
-## Credits
+For a published branch or tag, append `--ref BRANCH_OR_TAG`. The installer leaves existing skill directories in place. If you already have a local copy or symlink, check where it points before changing installations.
 
-- `/brag` and `/brag-slim` — [Shunit Haviv Hakimi / latent-spaces](https://github.com/latent-spaces/brag), MIT (see `LICENSE`)
-- Music — [ende.app](https://ende.app/en) "Happy Beats / Business Moves" (CC BY 4.0); sound effects — [Kenney](https://kenney.nl/)
-- Video generation — [Hyperframes](https://hyperframes.heygen.com/)
+</details>
+
+### Install the plugin
+
+**Codex** — run these commands in a terminal.
+
+```bash
+codex plugin marketplace add shangfuu/research-talk
+codex plugin add research-talk@research-talk
+```
+
+**Claude Code** — enter these commands one at a time in chat.
+
+```text
+/plugin marketplace add shangfuu/research-talk
+/plugin install research-talk@research-talk
+```
+
+The Claude Code plugin exposes `/research-talk:research-talk` and `/research-talk:edit-studio`.
+
+### Install with npx
+
+Run the [Skills CLI](https://github.com/vercel-labs/skills) from the project where you want to use the skills. Select your agent when prompted.
+
+```bash
+npx skills add shangfuu/research-talk --skill research-talk edit-studio
+```
+
+Add `-a codex` or `-a claude-code` to choose an agent directly. Use `-p` for this project or `-g` for all your projects. To test a local branch, replace `shangfuu/research-talk` with the absolute path to your checkout and run the command from a separate project.
+
+### Install manually
+
+Download the repository ZIP and extract it, or clone the repository. From its root, copy both complete directories into your agent's skills folder. Their scripts and references must stay together so Studio can find the converter.
+
+```bash
+# Codex on macOS or Linux. For Claude Code use SKILLS="$HOME/.claude/skills".
+SKILLS="${CODEX_HOME:-$HOME/.codex}/skills"
+mkdir -p "$SKILLS"
+for name in research-talk edit-studio; do
+  if [ -e "$SKILLS/$name" ] || [ -L "$SKILLS/$name" ]; then
+    echo "Keeping existing installation at $SKILLS/$name"
+  else
+    cp -R "skills/$name" "$SKILLS/"
+  fi
+done
+```
+
+For other agents, place [research-talk](skills/research-talk/) and [edit-studio](skills/edit-studio/) side by side in the agent's skills directory. For a project-only installation, use its project skills directory if supported.
+
+### Try it
+
+Start a fresh session. Ask “Use Research Talk to turn this paper into a seven-minute oral presentation.” Once you have a project, ask “Open Edit Studio for this talk.”
+
+### Test a local checkout
+
+From the repository root on the branch you want to test, run **one** of these pairs in a terminal. Use a separate test profile if you already have a marketplace named `research-talk`.
+
+**Codex CLI**
+
+```bash
+codex plugin marketplace add "$PWD"
+codex plugin add research-talk@research-talk
+```
+
+**Claude Code CLI**
+
+```bash
+claude plugin marketplace add "$PWD"
+claude plugin install research-talk@research-talk
+```
+
+### Rendering requirements
+
+All methods install the workflows and scripts. For your first export, ask the agent to check the following dependencies and run `scripts/setup.sh` from the installed `research-talk` skill directory.
+
+- **Conversion** requires Node.js 22+, npm, Python 3 with pip and Bash. The setup script checks for Puppeteer, headless Chrome, python-pptx, lxml and Pillow and installs missing dependencies.
+- **Video** requires FFmpeg, ffprobe, Hyperframes and a narration source. Use a voice provider approved for your material, especially for unpublished work.
+- **Playback review** requires access to the presentation app you plan to use on stage. You can build drafts on a different machine.
+
+## Choose a format
+
+| Format | PowerPoint | Narrated video | Typical use |
+| --- | --- | --- | --- |
+| `animated` | Advance through native click steps at your own pace | Follow the same steps in narration order | Conference talk or defense |
+| `guided` | Keep the complete page for reading or printing | Zoom in, highlight the reading order, then return to the full page | Paper walkthrough |
+| `static` | One fixed page per scene | Hold each page while the narrator speaks | Lecture or recorded notes |
+
+**For a timed talk**, give the venue limit. The agent budgets for narration, figures, demonstrations and pauses. Ask it to move secondary results to an appendix if time is tight.
+
+> 用這份 Overleaf 做 7 分鐘英文 oral talk。先用一個例子解釋方法，保留最關鍵的實驗比較，現場用 PowerPoint。
+
+**For a paper walkthrough**, send the paper. The agent identifies the prerequisites and difficult steps, measures narration and adds reading time. It proceeds to the first draft without asking you to choose a duration.
+
+> 幫我導讀這篇論文。投影片要能印出來，影片請帶我逐步看懂架構圖。
+
+The agent traces claims to figures, tables and citations. For related work, it uses original diagrams where permitted and explains which limitation motivates the next method. Text and simple shapes can remain editable. Complex plots, equations and source figures may be images. See [authoring and timing](skills/research-talk/references/authoring.md) and [PowerPoint conversion](skills/research-talk/references/powerpoint.md).
+
+## Example runs
+
+These three drafts were generated with Gemini Neon High. The first two used the same thesis. The walkthrough had no preset duration.
+
+| Brief | Format | Video length | Slides | Clicks |
+| --- | --- | ---: | ---: | ---: |
+| 7-minute conference talk in English | Animated | 6m 55s | 10 | 20 |
+| 30-minute thesis defense in Mandarin | Animated | 28m 31s | 22 | 68 |
+| [LoopFormer](https://arxiv.org/abs/2602.11451) walkthrough in Mandarin | Guided | 17m 38s | 11 | 0 |
+
+Durations come from the MP4s. Click counts come from the PowerPoint animation XML. The walkthrough has zero clicks because the video carries the visual guidance. Target-player playback review is pending for all three examples.
+
+## Edit a talk
+
+Ask the agent to **open Edit Studio** for the generated `project/` folder. Keep this folder when you move or archive a talk. Studio reads the Hyperframes source and timeline. A standalone PPTX or PDF needs a separate reconstruction step.
+
+1. **投影片 · Slides** — Drag text or focus boxes, resize with the corner handle, double-click plain text to edit it and adjust border colors. Background and decoration layers marked in the source stay out of the selection.
+2. **影片 · Video** — Play the rendered MP4 for the base version. Switching views keeps the current time.
+3. **比對 · Compare** — View the edited scene next to the base video. Edits appear on the video side after a new render.
+
+Use the outline to reorder scenes or change pacing. For a change that affects only one animation step, select the element and describe the change to the agent. Dragging it shifts its entire animation.
+
+> 第 5 頁先讓觀眾看完寫入步驟，再同時標出四個讀取位置。縮短相關工作，整場維持在七分鐘內。
+
+Studio saves the draft locally. **執行 / Run** queues a version for the connected agent to process. If the agent is offline, resume the session in chat to pick up the queued request. The original project stays intact.
+
+<details>
+<summary>Start the editor manually</summary>
+
+Run from the repository root. Set TALK to the directory containing the generated project and config.
+
+```bash
+TALK="/absolute/path/to/talk"
+node skills/edit-studio/scripts/serve.mjs \
+  --project "$TALK/project" \
+  --config "$TALK/config.json" \
+  --video "$TALK/out/talk.mp4" \
+  --runs "$TALK/edit-studio"
+```
+
+Open the URL printed by the server, normally [localhost on port 4810](http://127.0.0.1:4810/). Omit `--video` if the first render is pending. Starting the server alone leaves queued requests waiting for an agent. See the [session guide](skills/edit-studio/references/session.md) for the agent workflow, custom render commands and existing runs.
+
+</details>
+
+## Verify playback
+
+| Location | What to expect |
+| --- | --- |
+| `project/` | Editable scenes, media, speaker notes and timeline |
+| `script.json`, `timing.json`, `sources.json` | Narration, measured timing and source references |
+| `out/deck.pptx`, `out/talk.mp4` | Drafts for review |
+| `out/review.json` | File hashes and the ordered playback samples to inspect |
+| `release/` | Paired files promoted after the evidence check passes |
+
+**Before presenting**, open the draft in the intended player. A Studio comparison shows the HTML scene and MP4. PowerPoint, Keynote and Impress can display the same deck differently.
+
+1. Run the draft checks for slide count, animation targets, click counts and video duration.
+2. Capture each listed stop in the target application. Watch transitions between stops and check the direction of movement, small labels, equations and narration. When PowerPoint is the target, LibreOffice can help diagnose layout problems while PowerPoint playback remains pending.
+3. Follow the [release checklist](skills/research-talk/references/release.md) to compare captures against video frames and record the review. The reviewer confirms motion and content. Recheck after edits.
+
+For development, run `python3 -m unittest discover -s tests` to exercise timing and synthetic playback checks.
+
+Based on [brag](https://github.com/latent-spaces/brag) under the [MIT license](LICENSE). The original launch workflows are archived in [legacy/](legacy/).

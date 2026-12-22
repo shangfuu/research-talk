@@ -1,7 +1,7 @@
 # Symlinks — never subject to text/EOL normalization
-.agents/skills/brag -text
-.agents/skills/brag-slim -text
-.claude/skills/brag -text
-.claude/skills/brag-slim -text
-.opencode/skills/brag -text
-.opencode/skills/brag-slim -text
+.agents/skills/research-talk -text
+.agents/skills/edit-studio -text
+.claude/skills/research-talk -text
+.claude/skills/edit-studio -text
+.opencode/skills/research-talk -text
+.opencode/skills/edit-studio -text

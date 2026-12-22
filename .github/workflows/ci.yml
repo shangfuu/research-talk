@@ -3,10 +3,10 @@ name: CI
 on:
   push:
     branches: [main]
-    paths: [skills/brag-slim/**, skills/brag/slim.md, docs/**, scripts/**, .github/workflows/**]
+    paths: [skills/**, legacy/**, tests/**, docs/**, scripts/**, .github/workflows/**]
   pull_request:
     branches: [main]
-    paths: [skills/brag-slim/**, skills/brag/slim.md, docs/**, scripts/**, .github/workflows/**]
+    paths: [skills/**, legacy/**, tests/**, docs/**, scripts/**, .github/workflows/**]
 
 permissions:
   contents: read
@@ -29,3 +29,14 @@ jobs:
 
       - name: Verify docs links and media integrity
         run: node scripts/check-docs.mjs
+
+      - name: Install research test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install python-pptx pillow lxml
+
+      - name: Exercise timing and playback review
+        run: |
+          python3 -m unittest discover -s tests
+          for file in skills/edit-studio/ui/*.js skills/*/scripts/*.mjs; do node --check "$file"; done

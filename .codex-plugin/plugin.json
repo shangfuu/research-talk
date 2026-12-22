@@ -1,29 +1,37 @@
 {
-  "name": "brag",
-  "version": "0.6.0",
-  "description": "Turn the current project into a short, polished, shareable launch video. Ships /brag (Hyperframes) and /brag-slim.",
+  "name": "research-talk",
+  "version": "0.7.0",
+  "description": "Create evidence-based research presentations and narrated paper walkthroughs. Edit slides, animation and timing with Edit Studio.",
   "author": {
-    "name": "Shunit Haviv Hakimi",
-    "email": "shunithaviv@gmail.com",
-    "url": "https://github.com/shunithaviv"
+    "name": "shangfuu"
   },
-  "homepage": "https://latent-spaces.github.io/brag/",
-  "repository": "https://github.com/latent-spaces/brag",
+  "homepage": "https://github.com/shangfuu/research-talk",
+  "repository": "https://github.com/shangfuu/research-talk",
   "license": "MIT",
-  "keywords": ["video", "launch", "hyperframes", "brag-slim", "skill"],
+  "keywords": [
+    "research",
+    "pptx",
+    "video",
+    "hyperframes",
+    "edit-studio"
+  ],
   "skills": "./skills/",
   "interface": {
-    "displayName": "brag",
-    "shortDescription": "Turn your project into a polished launch video.",
-    "longDescription": "Create a short, shareable launch video from the current project, complete with a tailored story, motion, music, sound effects, poster frame, and share copy. Includes /brag-slim for a run that builds the video directly.",
-    "developerName": "Latent Spaces",
+    "displayName": "Research Talk",
+    "shortDescription": "Research presentations, videos and editing",
+    "longDescription": "Create evidence-based research presentations and narrated paper walkthroughs. Edit slides, animation and timing with Edit Studio.",
+    "developerName": "shangfuu",
     "category": "Productivity",
-    "capabilities": ["Read", "Write", "Execute"],
-    "websiteURL": "https://latent-spaces.github.io/brag/",
+    "capabilities": [
+      "Read",
+      "Write",
+      "Execute"
+    ],
+    "websiteURL": "https://github.com/shangfuu/research-talk",
     "defaultPrompt": [
-      "Turn this project into a launch video.",
-      "Let's brag about what I built.",
-      "Make a polished launch video for this project."
+      "Walk me through this paper.",
+      "Create a seven-minute conference talk.",
+      "Edit my research presentation."
     ]
   }
 }
