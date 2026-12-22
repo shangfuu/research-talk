@@ -21,6 +21,10 @@
   <div class="spacer"></div>
   <span id="saveState" class="muted small"></span>
   <span id="agentState" class="agent off"></span>
+  <select id="language" aria-label="介面語言" title="介面語言">
+    <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
+    <option value="en" lang="en">English</option>
+  </select>
   <button id="quitBtn" class="ghost" title="關閉伺服器，讓終端機裡的 agent 停止等待"><i data-icon="power"></i>結束 studio</button>
 </header>
 
@@ -29,7 +33,7 @@
     <div class="seg" id="views"><button data-view="slides" aria-selected="true">投影片</button><button data-view="movie">影片</button><button data-view="compare">比對</button><small id="viewHint">編輯場景</small></div>
     <div id="previews"><div id="stageBox">
       <div id="stage">
-        <iframe id="frame" title="scene preview"></iframe>
+        <iframe id="frame" title="場景預覽"></iframe>
         <div id="overlay">
           <div id="hoverBox" class="box" hidden></div>
           <div id="selBox" class="box sel" hidden><div class="tag"></div><div class="handle" data-handle="se"></div></div>
@@ -111,8 +115,8 @@
         <div id="posGrid" class="grid4">
           <label>X 位移<input id="inDx" type="number" step="1" /></label>
           <label>Y 位移<input id="inDy" type="number" step="1" /></label>
-          <label>寬<input id="inW" type="number" step="1" placeholder="auto" /></label>
-          <label>高<input id="inH" type="number" step="1" placeholder="auto" /></label>
+          <label>寬<input id="inW" type="number" step="1" placeholder="自動" /></label>
+          <label>高<input id="inH" type="number" step="1" placeholder="自動" /></label>
         </div>
         <div id="elWarn" class="warnbox small" hidden><span id="elWarnText"></span><button id="elWarnPrompt">改成 prompt</button></div>
         <div class="row">

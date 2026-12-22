@@ -3,6 +3,7 @@
 import { cssFor, fullSelector, sceneRoot, elementKey, dropEdits } from "./edits-css.js";
 import { outlineDiff, fieldChanged, storyOf, storyItemChanged } from "./outline.js";
 import { icon, paintIcons } from "./icons.js";
+import { tr, setupLanguage, stepLabel } from "./i18n.js";
 import { syncMedia } from "./media.js";
 
 const $ = (id) => document.getElementById(id);
@@ -44,12 +45,17 @@ const groupById = (id) => (draft.groups || {})[id];
 
 const payload = () => { const { elements, groups, stops, splits, notes, prompts, outline } = draft; return { elements, groups, stops, splits, notes, prompts, outline: outline || null }; };
 let saveTimer = null;
+let saveMessage = null;
+function setSaveState(...message) {
+  saveMessage = message;
+  $("saveState").textContent = tr(...message);
+}
 function save() {
-  $("saveState").textContent = "未儲存…";
+  setSaveState("未儲存…");
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
-    try { await api("/api/draft", { method: "PUT", body: payload() }); $("saveState").textContent = "已儲存"; }
-    catch (e) { $("saveState").textContent = `儲存失敗：${e.message}`; }
+    try { await api("/api/draft", { method: "PUT", body: payload() }); setSaveState("已儲存"); }
+    catch (e) { setSaveState("儲存失敗：{0}", e.message); }
   }, 350);
 }
 function changed() { save(); injectCSS(); drawBoxes(); renderSide(); renderTimeline(); }
@@ -108,8 +114,8 @@ function preview(){
   const visible = view !== "slides" && !!src;
   movie.hidden = !visible;
   $("stageBox").hidden = visible && view === "movie";
-  $("viewHint").textContent = view==="slides" ? "編輯場景" : !src ? "尚無此版本影片，顯示場景預覽" :
-    view==="compare" ? "左側草稿 · 右側 "+draft.base+" 影片 · 非實機驗證" : draft.base+" 影片";
+  $("viewHint").textContent = view==="slides" ? tr("編輯場景") : !src ? tr("尚無此版本影片，顯示場景預覽") :
+    view==="compare" ? tr("左側草稿 · 右側 {0} 影片 · 非實機驗證", draft.base) : tr("{0} 影片", draft.base);
   if (visible) {
     if(movie.getAttribute("src")!==src) movie.src=src;
     if(!playing || Math.abs(movie.currentTime-T)>0.2) movie.currentTime=T;
@@ -222,7 +228,7 @@ function freezeOf(el) {
 }
 function freezeNow() {
   editItems((e, it) => { const el = findEl(sel.scene, it.sel); if (el) e.freeze = freezeOf(el); });
-  toast("已關閉動畫：維持目前畫面的樣子");
+  toast(tr("已關閉動畫：維持目前畫面的樣子"));
 }
 // does the scene's timeline animate this element's size or position itself (an SVG box morphing between regions, a
 // bar growing)? A width / height edit is forced with !important for the whole scene, so it stops that animation, and
@@ -251,24 +257,24 @@ function geomAnim(el) {
 function editToPrompt() {
   const one = single(), e = one && elOf(sel.scene, one.sel);
   if (!e) return;
-  const parts = [e.w != null ? `寬 ${e.w}px` : "", e.h != null ? `高 ${e.h}px` : "", e.dx || e.dy ? `位移 (${e.dx || 0}, ${e.dy || 0})px` : ""].filter(Boolean).join("、");
+  const parts = [e.w != null ? tr("寬 {0}px", e.w) : "", e.h != null ? tr("高 {0}px", e.h) : "", e.dx || e.dy ? tr("位移 ({0}, {1})px", e.dx || 0, e.dy || 0) : ""].filter(Boolean).join(tr("、"));
   if (!parts) return;
   draft.prompts.push({ id: Date.now().toString(36), scene: sel.scene, sel: one.sel, sels: [one.sel], label: one.label, group: null, t: +T.toFixed(3),
-    text: `在 ${fmt(T)} 這一刻，把這個元件調成 ${parts}。它的大小／位置本來就有動畫：只改這一段，其他時間照原本的動畫。` });
+    text: tr("在 {0} 這一刻，把這個元件調成 {1}。它的大小／位置本來就有動畫：只改這一段，其他時間照原本的動畫。", fmt(T), parts) });
   updateEl({ w: null, h: null, dx: 0, dy: 0 });
-  toast("已改成 prompt：執行後由 agent 改這一段的動畫");
+  toast(tr("已改成 prompt：執行後由 agent 改這一段的動畫"));
 }
 const allSel = (pred) => sel && sel.items.every((it) => pred(elOf(sel.scene, it.sel) || {}));
 
 // groups
 function makeGroup() {
-  if (!sel || sel.items.length < 2) return toast("先用 Shift+點 選兩個以上的元件");
+  if (!sel || sel.items.length < 2) return toast(tr("先用 Shift+點 選兩個以上的元件"));
   const n = Object.keys(draft.groups).length + 1;
   const id = "g" + Date.now().toString(36);
-  draft.groups[id] = { id, name: `群組 ${n}`, scene: sel.scene, members: sel.items.map((x) => ({ ...x })) };
+  draft.groups[id] = { id, name: tr("群組 {0}", n), scene: sel.scene, members: sel.items.map((x) => ({ ...x })) };
   sel.group = id;
   changed();
-  toast("已建立群組：點任一成員會選到整組，雙擊選單一成員");
+  toast(tr("已建立群組：點任一成員會選到整組，雙擊選單一成員"));
 }
 function ungroup() {
   if (!sel || !sel.group) return;
@@ -308,7 +314,7 @@ function drawBoxes() {
     place(sb, union(els.map(rectOf)));
     sb.hidden = false;
     sb.querySelector(".handle").hidden = els.length !== 1 || !!sel.group;
-    sb.querySelector(".tag").textContent = sel.group ? groupById(sel.group).name : els.length > 1 ? `${els.length} 個元件` : "";
+    sb.querySelector(".tag").textContent = sel.group ? groupById(sel.group).name : els.length > 1 ? tr("{0} 個元件", els.length) : "";
     if (els.length > 1) els.forEach((n) => mark(rectOf(n), "member"));
   } else sb.hidden = true;
   if (!cur.doc) return;
@@ -326,7 +332,7 @@ function drawBoxes() {
   draft.prompts.forEach((p, i) => {
     if (p.scene !== cur.scene || p.whole) return;
     const rs = (p.sels || [p.sel]).map((s) => findEl(p.scene, s)).filter((n) => n && shown(n)).map(rectOf);
-    if (rs.length) mark(union(rs), "prompt", `P${i + 1} 待處理`);
+    if (rs.length) mark(union(rs), "prompt", tr("P{0} 待處理", i + 1));
   });
 }
 
@@ -440,7 +446,7 @@ window.addEventListener("mouseup", (ev) => {
     if (!d.moved) { const p = stagePt(ev); return d.add ? null : clickSelect(pick(p.x, p.y), ev); }
     const items = d.base.slice();
     for (const el of d.hits || []) { const it = itemOf(el); if (!items.some((x) => x.sel === it.sel)) items.push(it); }
-    if (d.hits && d.hits.length) toast(`框選了 ${d.hits.length} 個元件${items.length > 1 ? " · ⌘G 存成群組" : ""}`);
+    if (d.hits && d.hits.length) toast(`${tr("框選了 {0} 個元件", d.hits.length)}${items.length > 1 ? tr(" · ⌘G 存成群組") : ""}`);
     return setSel(items.length ? { scene: cur.scene, items, group: null } : null);
   }
   if (d.moved) return editItems(() => {});
@@ -450,20 +456,20 @@ overlay.addEventListener("contextmenu", (ev) => {
   ev.preventDefault();
   if (!cur.doc) return;
   const p = stagePt(ev), el = pick(p.x, p.y);
-  if (!el || el === rootEl()) { setSel(null); return showMenu(ev.clientX, ev.clientY, [["對整頁下 prompt…（P）", scenePrompt]]); }
+  if (!el || el === rootEl()) { setSel(null); return showMenu(ev.clientX, ev.clientY, [[tr("對整頁下 prompt…（P）"), scenePrompt]]); }
   if (!isSelected(el)) clickSelect(el, ev);
   if (!sel) return;
   const frozen = allSel((e) => !!e.freeze), hidden = allSel((e) => !!e.hidden), many = sel.items.length > 1;
   showMenu(ev.clientX, ev.clientY, [
-    ["對整頁下 prompt…（P）", scenePrompt],
+    [tr("對整頁下 prompt…（P）"), scenePrompt],
     "-",
-    [frozen ? "恢復動畫" : "關閉動畫（固定成目前的樣子）", () => (frozen ? updateEl({ freeze: null }) : freezeNow())],
-    [hidden ? "取消隱藏" : "隱藏", () => updateEl({ hidden: !hidden })],
-    ["輸入 prompt…（換特效、改動畫…）", () => promptDialog()],
+    [frozen ? tr("恢復動畫") : tr("關閉動畫（固定成目前的樣子）"), () => (frozen ? updateEl({ freeze: null }) : freezeNow())],
+    [hidden ? tr("取消隱藏") : tr("隱藏"), () => updateEl({ hidden: !hidden })],
+    [tr("輸入 prompt…（換特效、改動畫…）"), () => promptDialog()],
     "-",
-    sel.group ? ["解散群組", ungroup] : many ? ["建立群組", makeGroup] : null,
-    single() ? ["選取上一層", selectParent] : null,
-    ["重設" + (many ? "這些元件" : "這個元件"), resetSel],
+    sel.group ? [tr("解散群組"), ungroup] : many ? [tr("建立群組"), makeGroup] : null,
+    single() ? [tr("選取上一層"), selectParent] : null,
+    [many ? tr("重設這些元件") : tr("重設這個元件"), resetSel],
   ].filter(Boolean));
 });
 function selectParent() {
@@ -508,20 +514,20 @@ function modal(html, wide = false) {
 function closeModal() { if (ended) return; const m = $("modal"); m.hidden = true; m.querySelector(".dialog").innerHTML = ""; }
 $("modal").addEventListener("mousedown", (ev) => { if (ev.target.id === "modal") closeModal(); });
 
-const selLabel = () => (sel.group ? `群組「${groupById(sel.group).name}」（${sel.items.length} 個元件）` : sel.items.length > 1 ? `${sel.items.length} 個元件：${sel.items.map((x) => x.label).join("、")}` : sel.items[0].label);
+const selLabel = () => (sel.group ? tr("群組「{0}」（{1} 個元件）", groupById(sel.group).name, sel.items.length) : sel.items.length > 1 ? tr("{0} 個元件：{1}", sel.items.length, sel.items.map((x) => x.label).join(tr("、"))) : sel.items[0].label);
 function scenePrompt() {
   const sc = sceneAt(T);
-  promptDialog(null, { scene: sc.id, sels: [":root"], label: `整頁：${titleOf(sc.id)}`, group: null, whole: true, t: T });
+  promptDialog(null, { scene: sc.id, sels: [":root"], label: tr("整頁：{0}", titleOf(sc.id)), group: null, whole: true, t: T });
 }
 function promptDialog(existing, target0) {
   const target = existing || target0 || (sel && { scene: sel.scene, sels: sel.items.map((x) => x.sel), label: selLabel(), group: sel.group ? groupById(sel.group).name : null, t: T });
   if (!target) return;
   const whole = !!target.whole;
-  const d = modal(`<h4>${existing ? "修改" : "新增"}${whole ? "整頁 " : " "}prompt</h4>
-    <div class="muted small">${esc(target.label)}<br/>場景 ${esc(target.scene)} · ${fmt(existing ? existing.t : T)}</div>
-    <textarea id="pText" placeholder="${whole ? "例如：整頁改成左右兩欄；背景換成淺色；標題放大、其他縮小；這頁的動畫都改成依序淡入" : "例如：這個改成從左邊滑入；打字效果改成淡入；這段動畫拿掉，直接顯示"}">${esc(existing ? existing.text : "")}</textarea>
-    <div class="muted small">${whole ? "按「執行」後，終端機裡的 agent 會照這段話改整個場景：版面、風格、內容和動畫都可以。" : "按「執行」後，終端機裡的 agent 會讀這段話去改這些元件的 HTML / 動畫。"}</div>
-    <div class="acts">${existing ? '<button id="pDel" class="danger">刪除</button>' : ""}<button id="pCancel">取消</button><button id="pOk" class="primary" style="width:auto">儲存</button></div>`);
+  const d = modal(`<h4>${whole ? (existing ? tr("修改整頁 prompt") : tr("新增整頁 prompt")) : (existing ? tr("修改 prompt") : tr("新增 prompt"))}</h4>
+    <div class="muted small">${esc(target.label)}<br/>${tr("場景")} ${esc(target.scene)} · ${fmt(existing ? existing.t : T)}</div>
+    <textarea id="pText" placeholder="${whole ? tr("例如：整頁改成左右兩欄；背景換成淺色；標題放大、其他縮小；這頁的動畫都改成依序淡入") : tr("例如：這個改成從左邊滑入；打字效果改成淡入；這段動畫拿掉，直接顯示")}">${esc(existing ? existing.text : "")}</textarea>
+    <div class="muted small">${whole ? tr("按「執行」後，終端機裡的 agent 會照這段話改整個場景：版面、風格、內容和動畫都可以。") : tr("按「執行」後，終端機裡的 agent 會讀這段話去改這些元件的 HTML / 動畫。")}</div>
+    <div class="acts">${existing ? `<button id="pDel" class="danger">${tr("刪除")}</button>` : ""}<button id="pCancel">${tr("取消")}</button><button id="pOk" class="primary" style="width:auto">${tr("儲存")}</button></div>`);
   const ta = d.querySelector("#pText");
   ta.focus();
   d.querySelector("#pCancel").onclick = closeModal;
@@ -563,7 +569,7 @@ function renderTimeline() {
     d.className = "scene" + (sc.id === sc0.id ? " cur" : "") + (sceneHasChanges(sc.id) ? " edited" : "");
     d.style.left = pctAll(sc.start); d.style.width = pctAll(sc.dur);
     d.textContent = titleOf(sc.id); d.dataset.id = sc.id;
-    d.title = `${titleOf(sc.id)}${titleOf(sc.id) !== sc.id ? ` (${sc.id})` : ""} · ${fmt(sc.start)}–${fmt(sceneEnd(sc))} · ${stopsOf(sc).length} 步${sceneHasChanges(sc.id) ? " · 有修改" : ""}`;
+    d.title = `${titleOf(sc.id)}${titleOf(sc.id) !== sc.id ? ` (${sc.id})` : ""} · ${fmt(sc.start)}–${fmt(sceneEnd(sc))} · ${tr("{0} 步", stopsOf(sc).length)}${sceneHasChanges(sc.id) ? tr(" · 有修改") : ""}`;
     d.onclick = () => seek(sc.id === sc0.id ? T : sc.start);
     sr.appendChild(d);
   }
@@ -573,14 +579,14 @@ function renderTimeline() {
     const m = document.createElement("div");
     m.className = "stop" + (splits.includes(i) ? " split" : "") + (Math.abs(t - T) < 0.02 ? " cur" : "");
     m.style.left = pct(t); m.dataset.t = t;
-    m.title = `第 ${i + 1} 步 · ${fmt(t)}${splits.includes(i) ? " · 從這裡換新的一頁" : ""}`;
+    m.title = `${tr("第 {0} 步", i + 1)} · ${fmt(t)}${splits.includes(i) ? tr(" · 從這裡換新的一頁") : ""}`;
     m.innerHTML = `<span>${i + 1}</span>`;
     m.addEventListener("mousedown", (ev) => stopMouseDown(ev, sc0, i));
     m.addEventListener("contextmenu", (ev) => {
       ev.preventDefault(); ev.stopPropagation();
       showMenu(ev.clientX, ev.clientY, [
-        [splits.includes(i) ? "取消換頁" : "從這一步開始新的一頁", () => toggleSplit(sc0, i)],
-        ["刪除這個停點", () => deleteStop(sc0, i)],
+        [splits.includes(i) ? tr("取消換頁") : tr("從這一步開始新的一頁"), () => toggleSplit(sc0, i)],
+        [tr("刪除這個停點"), () => deleteStop(sc0, i)],
       ]);
     });
     stops.appendChild(m);
@@ -593,7 +599,7 @@ function renderTransport() {
   $("time").textContent = `${fmt(T)} / ${fmt(TOTAL)}`;
   const sc = sceneAt(T);
   const wp = draft.prompts.filter((p) => p.whole && p.scene === sc.id).length;
-  $("sceneName").innerHTML = `<b>${esc(titleOf(sc.id))}</b> · 第 ${stepIndex(sc) + 1}/${stopsOf(sc).length} 步${wp ? ` <span class="pchip">${wp} 個整頁 prompt</span>` : ""}`;
+  $("sceneName").innerHTML = `<b>${esc(titleOf(sc.id))}</b> · ${tr("第 {0}/{1} 步", stepIndex(sc) + 1, stopsOf(sc).length)}${wp ? ` <span class="pchip">${tr("{0} 個整頁 prompt", wp)}</span>` : ""}`;
   $("playhead").style.left = pct(T);
   const ovh = $("ovHead"); if (ovh) ovh.style.left = pctAll(T);
   document.querySelectorAll("#stopsRow .stop").forEach((d) => d.classList.toggle("cur", Math.abs(+d.dataset.t - T) < 0.02));
@@ -619,14 +625,14 @@ function stopMouseDown(ev, sc, i) {
 }
 function deleteStop(sc, i) {
   const arr = stopsOf(sc);
-  if (arr.length <= 1) return toast("每個場景至少要有一個停點");
+  if (arr.length <= 1) return toast(tr("每個場景至少要有一個停點"));
   arr.splice(i, 1); setStops(sc, arr);
   draft.splits[sc.id] = splitsOf(sc).filter((k) => k !== i).map((k) => (k > i ? k - 1 : k));
   if (draft.notes[sc.id]) draft.notes[sc.id].splice(i, 1);
   changed();
 }
 function toggleSplit(sc, i) {
-  if (i === 0) return toast("第一步本來就是新的一頁");
+  if (i === 0) return toast(tr("第一步本來就是新的一頁"));
   const s = splitsOf(sc);
   draft.splits[sc.id] = s.includes(i) ? s.filter((k) => k !== i) : [...s, i].sort((a, b) => a - b);
   changed();
@@ -635,7 +641,7 @@ $("addStop").onclick = () => {
   const sc = sceneAt(T);
   const t = clamp(T, sc.start + 0.05, sceneEnd(sc) - 0.05);
   const arr = stopsOf(sc);
-  if (arr.some((x) => Math.abs(x - t) < 0.05)) return toast("這裡已經有停點了");
+  if (arr.some((x) => Math.abs(x - t) < 0.05)) return toast(tr("這裡已經有停點了"));
   setStops(sc, [...arr, t]);
   changed();
 };
@@ -679,7 +685,7 @@ async function togglePlay() {
   if (cur.doc) syncMedia(cur.doc, T - sceneAt(T).start, false);
 }
 window.addEventListener("keydown", (ev) => {
-  if (ev.target.closest("input, textarea") || !$("modal").hidden) { if (ev.key === "Escape") closeModal(); return; }
+  if (ev.target.closest("input, textarea, select") || !$("modal").hidden) { if (ev.key === "Escape") closeModal(); return; }
   if ((ev.key === "1" || ev.key === "2") && !ev.metaKey && !ev.ctrlKey && !ev.altKey) return setMode(ev.key === "1" ? "stage" : "outline");
   if (mode !== "stage") return;
   if (ev.key === "ArrowRight") { ev.preventDefault(); ev.shiftKey ? jumpScene(1) : jumpStop(1); }
@@ -700,7 +706,7 @@ function fillElPanel() {
   $("elEmpty").hidden = !!sel; $("elBody").hidden = !sel;
   if (!sel) return;
   const one = single(), g = sel.group && groupById(sel.group);
-  $("elLabel").textContent = g ? `群組（${sel.items.length} 個元件）` : one ? one.label : `${sel.items.length} 個元件`;
+  $("elLabel").textContent = g ? tr("群組（{0} 個元件）", sel.items.length) : one ? one.label : tr("{0} 個元件", sel.items.length);
   $("elSel").textContent = one ? `${sel.scene} · ${one.sel}` : sel.items.map((x) => x.label).join("\n");
   $("grpRow").hidden = !g;
   if (g && document.activeElement !== $("grpName")) $("grpName").value = g.name;
@@ -721,16 +727,16 @@ function fillElPanel() {
   $("elWarn").hidden = !(ga.size || ga.pos);
   if (ga.size || ga.pos) {
     $("elWarnText").textContent = ga.size
-      ? "這個元件的大小本身就有動畫（例如框從一個地方移到另一個地方）。在這裡改寬高，整個場景都會固定成同一個大小，動畫也會停掉。只想改某一段，請改成 prompt。"
-      : "這個元件的位置本身就有動畫。在這裡移動，整段動畫經過的每個位置都會一起位移。只想改某一段，請改成 prompt。";
+      ? tr("這個元件的大小本身就有動畫（例如框從一個地方移到另一個地方）。在這裡改寬高，整個場景都會固定成同一個大小，動畫也會停掉。只想改某一段，請改成 prompt。")
+      : tr("這個元件的位置本身就有動畫。在這裡移動，整段動畫經過的每個位置都會一起位移。只想改某一段，請改成 prompt。");
     $("elWarnPrompt").hidden = !(e1.w != null || e1.h != null || e1.dx || e1.dy);
   }
   $("inHidden").checked = allSel((e) => !!e.hidden);
   $("inFreeze").checked = allSel((e) => !!e.freeze);
   $("btnParent").hidden = !one;
   $("btnGroup").hidden = sel.items.length < 2;
-  $("btnGroup").textContent = g ? "解散群組" : "建立群組";
-  $("btnReset").textContent = sel.items.length > 1 ? "重設全部" : "重設";
+  $("btnGroup").textContent = g ? tr("解散群組") : tr("建立群組");
+  $("btnReset").textContent = sel.items.length > 1 ? tr("重設全部") : tr("重設");
 }
 const numIn = (id, key, blankNull) => $(id).addEventListener("input", () => {
   const v = $(id).value.trim();
@@ -761,7 +767,7 @@ function renderNotes() {
   stopsOf(sc).forEach((t, i) => {
     const d = document.createElement("div");
     d.className = "note"; d.dataset.i = i;
-    d.innerHTML = `<div class="h"><span>第 ${i + 1} 步${splitsOf(sc).includes(i) ? " · 新的一頁" : ""}</span><span class="mono">${fmt(t)}</span></div><textarea rows="2"></textarea>`;
+    d.innerHTML = `<div class="h"><span>${tr("第 {0} 步", i + 1)}${splitsOf(sc).includes(i) ? tr(" · 新的一頁") : ""}</span><span class="mono">${fmt(t)}</span></div><textarea rows="2"></textarea>`;
     const ta = d.querySelector("textarea");
     ta.value = noteOf(sc.id, i);
     ta.addEventListener("input", () => {
@@ -781,32 +787,32 @@ function renderChanges() {
   const box = $("changesList");
   const rows = [];
   for (const g of Object.values(draft.groups || {}))
-    rows.push({ kind: "群組", cls: "group", text: `${g.scene} · ${g.name}（${g.members.length}）`, go: () => goItems(g.scene, g.members, null, g.id), del: () => { delete draft.groups[g.id]; if (sel && sel.group === g.id) sel.group = null; changed(); } });
+    rows.push({ kind: tr("群組"), cls: "group", text: `${g.scene} · ${g.name}（${g.members.length}）`, go: () => goItems(g.scene, g.members, null, g.id), del: () => { delete draft.groups[g.id]; if (sel && sel.group === g.id) sel.group = null; changed(); } });
   for (const e of Object.values(draft.elements)) {
-    const kinds = [e.dx || e.dy ? "移動" : "", e.w != null || e.h != null ? "大小" : "", e.hidden ? "隱藏" : "", e.freeze ? "關閉動畫" : ""].filter(Boolean).join("、");
+    const kinds = [e.dx || e.dy ? tr("移動") : "", e.w != null || e.h != null ? tr("大小") : "", e.hidden ? tr("隱藏") : "", e.freeze ? tr("關閉動畫") : ""].filter(Boolean).join(tr("、"));
     rows.push({ kind: kinds, cls: "", text: `${e.scene} · ${e.label || e.sel}`, go: () => goItems(e.scene, [e]), del: () => { delete draft.elements[elementKey(e.scene, e.sel)]; changed(); } });
   }
-  draft.prompts.forEach((p, i) => rows.push({ kind: `P${i + 1} prompt`, cls: "prompt", text: `${p.scene} · ${p.label}：${p.text}`,
+  draft.prompts.forEach((p, i) => rows.push({ kind: `P${i + 1} prompt`, cls: "prompt", text: `${p.scene} · ${p.label}${tr("：")}${p.text}`,
     go: () => (p.whole ? (setMode("stage"), seek(p.t)) : goItems(p.scene, (p.sels || [p.sel]).map((s) => ({ sel: s, label: s })), p.t)), edit: () => promptDialog(p),
     del: () => { draft.prompts.splice(i, 1); changed(); } }));
   const od = outlineDiff(proj.outline, draft.outline);
   if (od.count) {
-    const parts = [od.story ? "故事" : "", od.added.length ? `新增 ${od.added.length}` : "", od.removed.length ? `刪除 ${od.removed.length}` : "",
-      od.changed.length ? `改 ${od.changed.length} 個場景` : "", od.reordered ? "順序" : ""].filter(Boolean).join("、");
-    rows.unshift({ kind: "大綱", cls: "outline", text: `${od.count} 處：${parts}`, go: () => setMode("outline"), del: resetOutline });
+    const parts = [od.story ? tr("故事") : "", od.added.length ? tr("新增 {0}", od.added.length) : "", od.removed.length ? tr("刪除 {0}", od.removed.length) : "",
+      od.changed.length ? tr("改 {0} 個場景", od.changed.length) : "", od.reordered ? tr("順序") : ""].filter(Boolean).join(tr("、"));
+    rows.unshift({ kind: tr("大綱"), cls: "outline", text: tr("{0} 處：{1}", od.count, parts), go: () => setMode("outline"), del: resetOutline });
   }
   for (const sc of proj.scenes) {
-    if (draft.stops[sc.id]) rows.push({ kind: "停點", cls: "", text: `${sc.id}：${stopsOf(sc).length} 個停點`, go: () => seek(stopsOf(sc)[0]), del: () => { delete draft.stops[sc.id]; changed(); } });
-    if (draft.splits[sc.id]) rows.push({ kind: "分頁", cls: "", text: `${sc.id}：從第 ${draft.splits[sc.id].map((k) => k + 1).join("、") || "—"} 步換頁`, go: () => seek(sc.start), del: () => { delete draft.splits[sc.id]; changed(); } });
+    if (draft.stops[sc.id]) rows.push({ kind: tr("停點"), cls: "", text: `${sc.id}${tr("：")}${tr("{0} 個停點", stopsOf(sc).length)}`, go: () => seek(stopsOf(sc)[0]), del: () => { delete draft.stops[sc.id]; changed(); } });
+    if (draft.splits[sc.id]) rows.push({ kind: tr("分頁"), cls: "", text: tr("{0}：從第 {1} 步換頁", sc.id, draft.splits[sc.id].map((k) => k + 1).join(tr("、")) || "—"), go: () => seek(sc.start), del: () => { delete draft.splits[sc.id]; changed(); } });
     if (draft.notes[sc.id] && draft.notes[sc.id].some((n, i) => n != null && n !== ((proj.notes[sc.id] || [])[i] || "")))
-      rows.push({ kind: "備註", cls: "", text: `${sc.id}`, go: () => seek(stopsOf(sc)[0]), del: () => { delete draft.notes[sc.id]; changed(); } });
+      rows.push({ kind: tr("備註"), cls: "", text: `${sc.id}`, go: () => seek(stopsOf(sc)[0]), del: () => { delete draft.notes[sc.id]; changed(); } });
   }
-  box.innerHTML = rows.length ? "" : '<div class="empty">還沒有修改。在畫面上調整元件，或到「大綱」改故事。</div>';
+  box.innerHTML = rows.length ? "" : `<div class="empty">${tr("還沒有修改。在畫面上調整元件，或到「大綱」改故事。")}</div>`;
   $("changesCount").hidden = !rows.length; $("changesCount").textContent = rows.length;
   for (const r of rows) {
     const d = document.createElement("div");
     d.className = "change";
-    d.innerHTML = `<span class="kind ${r.cls}">${esc(r.kind)}</span><span class="what" title="${esc(r.text)}">${esc(r.text)}</span>${r.edit ? `<button class="ghost" title="修改" aria-label="修改">${icon("pencil", 14)}</button>` : ""}<button title="移除" aria-label="移除" class="ghost danger">${icon("x", 14)}</button>`;
+    d.innerHTML = `<span class="kind ${r.cls}">${esc(r.kind)}</span><span class="what" title="${esc(r.text)}">${esc(r.text)}</span>${r.edit ? `<button class="ghost" title="${tr("修改")}" aria-label="${tr("修改")}">${icon("pencil", 14)}</button>` : ""}<button title="${tr("移除")}" aria-label="${tr("移除")}" class="ghost danger">${icon("x", 14)}</button>`;
     d.querySelector(".what").onclick = r.go;
     const bs = d.querySelectorAll("button");
     if (r.edit) bs[0].onclick = r.edit;
@@ -819,7 +825,7 @@ async function goItems(scene, items, t, group) {
   if (!sc) return;
   await seek(t ?? (sceneAt(T).id === sc.id ? T : stopsOf(sc)[stopsOf(sc).length - 1]));
   const found = items.map((x) => findEl(scene, x.sel)).filter(Boolean);
-  if (!found.length) return toast("在目前的畫面找不到這個元件");
+  if (!found.length) return toast(tr("在目前的畫面找不到這個元件"));
   setSel({ scene, items: found.map(itemOf), group: group || null });
 }
 function renderSide() { fillElPanel(); renderNotes(); renderChanges(); renderRuns(); }
@@ -833,65 +839,65 @@ function renderRuns() {
     const d = document.createElement("div");
     const active = ["queued", "claimed", "working"].includes(r.state);
     d.className = "run" + (r.id === draft.base ? " base" : "");
-    const stateTxt = { queued: "排隊中", claimed: "agent 已接手", working: "處理中", done: "草稿已建立", failed: "失敗" }[r.state] || r.state;
+    const stateTxt = { queued: tr("排隊中"), claimed: tr("agent 已接手"), working: tr("處理中"), done: tr("草稿已建立"), failed: tr("失敗") }[r.state] || r.state;
     d.innerHTML = `<div class="h"><span class="id">${r.id}</span><span class="badge ${r.state}">${active ? '<span class="spin"></span> ' : ""}${stateTxt}</span>
-        <span class="muted small">${r.base ? `基於 ${r.base}` : "原始專案"}</span><span class="spacer"></span>${r.id === draft.base ? '<span class="editing">編輯中</span>' : ""}</div>
+        <span class="muted small">${r.base ? tr("基於 {0}", r.base) : tr("原始專案")}</span><span class="spacer"></span>${r.id === draft.base ? `<span class="editing">${tr("編輯中")}</span>` : ""}</div>
       ${r.note ? `<div class="small">${esc(r.note)}</div>` : ""}
-      ${r.id !== "v000" ? `<div class="small muted">${r.edits} 個元件修改 · ${r.prompts} 個 prompt${r.outline ? " · 大綱修改" : ""}</div>` : ""}
-      ${r.deck ? `<div class="small muted">pptx：${r.deck.slides} 頁 · ${r.deck.notes} 頁有備註 · ${r.deck.clicks} 次點擊 · ${r.deck.movies} 段影片${r.deck.pipeline === "research-talk" ? " · 基本 research-talk 輸出" : ""}</div>` : ""}
-      ${r.dropped && r.dropped.length ? `<div class="small muted" title="${esc(r.dropped.join("\n"))}">${r.dropped.length} 個元件修改已併入原始檔或找不到元件，不再套用</div>` : ""}
-      ${active ? `<div class="step">${esc(r.step || "")}</div>` : ""}
+      ${r.id !== "v000" ? `<div class="small muted">${tr("{0} 個元件修改 · {1} 個 prompt", r.edits, r.prompts)}${r.outline ? tr(" · 大綱修改") : ""}</div>` : ""}
+      ${r.deck ? `<div class="small muted">${tr("pptx：{0} 頁 · {1} 頁有備註 · {2} 次點擊 · {3} 段影片", r.deck.slides, r.deck.notes, r.deck.clicks, r.deck.movies)}${r.deck.pipeline === "research-talk" ? tr(" · 基本 research-talk 輸出") : ""}</div>` : ""}
+      ${r.dropped && r.dropped.length ? `<div class="small muted" title="${esc(r.dropped.join("\n"))}">${tr("{0} 個元件修改已併入原始檔或找不到元件，不再套用", r.dropped.length)}</div>` : ""}
+      ${active ? `<div class="step">${esc(stepLabel(r.step) || "")}</div>` : ""}
       ${r.state === "failed" && r.error ? `<div class="err">${esc(r.error)}</div>` : ""}
-      ${r.log && r.log.length > 1 ? `<details><summary>紀錄</summary><div>${r.log.map((l) => `${l.t.slice(11, 19)} ${esc(l.msg)}`).join("\n")}</div></details>` : ""}
+      ${r.log && r.log.length > 1 ? `<details><summary>${tr("紀錄")}</summary><div>${r.log.map((l) => `${l.t.slice(11, 19)} ${esc(l.msg)}`).join("\n")}</div></details>` : ""}
       <div class="acts"></div>`;
     const acts = d.querySelector(".acts");
-    if (r.outputs.video) { const b = document.createElement("button"); b.innerHTML = `${icon("film", 14)}影片`; b.onclick = () => showVideo(r); acts.appendChild(b); }
+    if (r.outputs.video) { const b = document.createElement("button"); b.innerHTML = `${icon("film", 14)}${tr("影片")}`; b.onclick = () => showVideo(r); acts.appendChild(b); }
     if (r.outputs.pptx) { const a = document.createElement("a"); a.href = r.outputs.pptx; a.innerHTML = `<button>${icon("download", 14)}pptx</button>`; acts.appendChild(a); }
     if (!active && r.id !== draft.base && r.state !== "queued") {
-      const b = document.createElement("button"); b.textContent = "載入此版繼續編輯"; b.onclick = () => loadVersion(r.id); acts.appendChild(b);
+      const b = document.createElement("button"); b.textContent = tr("載入此版繼續編輯"); b.onclick = () => loadVersion(r.id); acts.appendChild(b);
     }
     box.appendChild(d);
   }
   $("runBtn").disabled = S.busy;
-  $("runBtn").innerHTML = S.busy ? '<span class="spin"></span>處理中…' : `${icon("run")}執行`;
+  $("runBtn").innerHTML = S.busy ? `<span class="spin"></span>${tr("處理中…")}` : `${icon("run")}${tr("執行")}`;
   const ag = $("agentState");
   ag.className = "agent " + (S.agentWaiting ? "on" : "off");
-  ag.textContent = S.agentWaiting ? "agent 等待中" : S.busy ? "agent 處理中" : "agent 沒在等待";
-  ag.title = S.agentWaiting || S.busy ? "" : "終端機裡的 agent 目前沒有在等這個頁面。按「執行」後，到終端機請它繼續（例如輸入：繼續 edit-studio）。";
+  ag.textContent = S.agentWaiting ? tr("agent 等待中") : S.busy ? tr("agent 處理中") : tr("agent 沒在等待");
+  ag.title = S.agentWaiting || S.busy ? "" : tr("終端機裡的 agent 目前沒有在等這個頁面。按「執行」後，到終端機請它繼續（例如輸入：繼續 edit-studio）。");
   if (S.busy) ag.className = "agent on";
 }
 function showVideo(r) {
   const d = modal(`<h4>${r.id}${r.note ? " · " + esc(r.note) : ""}</h4><video src="${r.outputs.video}" controls autoplay></video>
-    <div class="acts">${r.outputs.pptx ? `<a href="${r.outputs.pptx}"><button>${icon("download", 14)}pptx</button></a>` : ""}<button id="vClose">關閉</button></div>`, true);
+    <div class="acts">${r.outputs.pptx ? `<a href="${r.outputs.pptx}"><button>${icon("download", 14)}pptx</button></a>` : ""}<button id="vClose">${tr("關閉")}</button></div>`, true);
   d.querySelector("#vClose").onclick = closeModal;
 }
 const dirty = () => !!draft.outline || Object.keys(draft.elements).length || Object.keys(draft.groups || {}).length || draft.prompts.length || Object.keys(draft.stops).length || Object.keys(draft.notes).length;
 async function loadVersion(id) {
-  if (dirty() && !confirm(`載入 ${id} 會用那一版的設定取代目前的修改，確定嗎？`)) return;
+  if (dirty() && !confirm(tr("載入 {0} 會用那一版的設定取代目前的修改，確定嗎？", id))) return;
   S = await api("/api/load", { method: "POST", body: { id } });
   draft = S.draft;
   await switchBase();
-  toast(`已載入 ${id}`);
+  toast(tr("已載入 {0}", id));
 }
 $("runBtn").onclick = async () => {
   clearTimeout(saveTimer);
   await api("/api/draft", { method: "PUT", body: payload() });
   try {
     S = await api("/api/run", { method: "POST", body: { video: $("optVideo").checked, pptx: $("optPptx").checked, note: $("runNote").value } });
-  } catch (e) { return toast(`無法執行：${e.message}`); }
+  } catch (e) { return toast(tr("無法執行：{0}", e.message)); }
   draft = S.draft;
   $("runNote").value = "";
   const id = S.runList[S.runList.length - 1].id;
-  toast(S.agentWaiting ? `已送出 ${id}，agent 會接手` : `已送出 ${id}。agent 目前沒在等待：到終端機請它繼續`, 5000);
+  toast(S.agentWaiting ? tr("已送出 {0}，agent 會接手", id) : tr("已送出 {0}。agent 目前沒在等待：到終端機請它繼續", id), 5000);
   changed(); renderBanner(); renderOutline();
 };
 $("quitBtn").onclick = async () => {
-  if (S && S.busy && !confirm("還有版本在處理中，確定要結束嗎？（處理中的工作會留在終端機的 agent 那邊）")) return;
-  if (!confirm("結束 Edit Studio？伺服器會關閉，終端機裡的 agent 會停止等待。所有版本都會保留。")) return;
+  if (S && S.busy && !confirm(tr("還有版本在處理中，確定要結束嗎？（處理中的工作會留在終端機的 agent 那邊）"))) return;
+  if (!confirm(tr("結束 Edit Studio？伺服器會關閉，終端機裡的 agent 會停止等待。所有版本都會保留。"))) return;
   clearTimeout(saveTimer);
   try { await api("/api/draft", { method: "PUT", body: payload() }); await api("/api/quit", { method: "POST" }); } catch {}
   ended = true;
-  modal(`<h4>Edit Studio 已結束</h4><p>伺服器已關閉，終端機裡的 agent 會停止等待。所有版本都還在 runs 資料夾裡；之後請 agent 再開一次 edit-studio 就能接著編輯。</p><p class="muted">可以關閉這個分頁了。</p>`);
+  modal(`<h4>${tr("Edit Studio 已結束")}</h4><p>${tr("伺服器已關閉，終端機裡的 agent 會停止等待。所有版本都還在 runs 資料夾裡；之後請 agent 再開一次 edit-studio 就能接著編輯。")}</p><p class="muted">${tr("可以關閉這個分頁了。")}</p>`);
 };
 function renderBanner() {
   const b = $("banner");
@@ -899,8 +905,8 @@ function renderBanner() {
   if (!r) { b.hidden = true; return; }
   b.hidden = false; b.className = "";
   b.innerHTML = r.state === "queued"
-    ? `<span class="spin"></span> ${r.id} 等待 agent 接手${S.agentWaiting ? "" : "（agent 沒在等待：到終端機請它繼續）"}`
-    : `<span class="spin"></span> ${r.id}：${esc(r.step || "處理中")}`;
+    ? `<span class="spin"></span> ${r.id}${tr(" 等待 agent 接手")}${S.agentWaiting ? "" : tr("（agent 沒在等待：到終端機請它繼續）")}`
+    : `<span class="spin"></span> ${r.id}${tr("：")}${esc(stepLabel(r.step) || tr("處理中"))}`;
 }
 async function switchBase() {
   $("baseId").textContent = draft.base;
@@ -917,7 +923,7 @@ async function poll() {
   while (!ended) {
     await sleep(1500);
     let s;
-    try { s = await api("/api/state"); } catch { if (!ended) $("saveState").textContent = "連不到 studio server（已結束？）"; continue; }
+    try { s = await api("/api/state"); } catch { if (!ended) setSaveState("連不到 studio server（已結束？）"); continue; }
     const prev = S;
     S = s;
     if (s.draft.base !== draft.base) { // a run finished: the server moved the draft onto it
@@ -927,12 +933,12 @@ async function poll() {
       const gone = new Set((done && done.dropped) || []);
       if (gone.size) { dropEdits(draft, gone); save(); }
       await switchBase();
-      toast(`${draft.base} 草稿已載入，待播放驗證`, 5000);
+      toast(tr("{0} 草稿已載入，待播放驗證", draft.base), 5000);
     } else if (prev && s.draft.pendingRun !== draft.pendingRun) { // a run failed: its prompts came back
       draft.pendingRun = s.draft.pendingRun; draft.prompts = s.draft.prompts; draft.outline = s.draft.outline;
       changed(); renderOutline();
       const f = s.runList.find((r) => r.state === "failed" && !prev.runList.find((x) => x.id === r.id && x.state === "failed"));
-      if (f) toast(`${f.id} 失敗：${(f.error || "").split("\n")[0]}`, 7000);
+      if (f) toast(tr("{0} 失敗：{1}", f.id, (f.error || "").split("\n")[0]), 7000);
     }
     renderRuns(); renderBanner();
   }
@@ -987,7 +993,7 @@ function resetOutline() {
   if (!draft.outline) return;
   draft.outline = null;
   changed(); renderOutline();
-  toast("大綱已還原成這一版的樣子");
+  toast(tr("大綱已還原成這一版的樣子"));
 }
 
 // textareas grow with their text (CSS field-sizing where the browser has it)
@@ -1006,7 +1012,7 @@ function outlineStatus() {
   const o = olWork(), od = outlineDiff(proj.outline, draft.outline);
   const live = o.scenes.filter((s) => !s.cut);
   const total = live.reduce((a, s) => a + (+s.dur || 0), 0), base = proj.outline.scenes.reduce((a, s) => a + (+s.dur || 0), 0);
-  $("olSummary").textContent = `${live.length} 個場景 · ${fmt(total)}${Math.abs(total - base) > 0.05 ? `（原本 ${fmt(base)}）` : ""}${od.count ? ` · ${od.count} 處修改` : ""}`;
+  $("olSummary").textContent = `${tr("{0} 個場景", live.length)} · ${fmt(total)}${Math.abs(total - base) > 0.05 ? tr("（原本 {0}）", fmt(base)) : ""}${od.count ? tr(" · {0} 處修改", od.count) : ""}`;
   $("olReset").disabled = !draft.outline;
   $("outlineCount").hidden = !od.count; $("outlineCount").textContent = od.count;
   // story marks
@@ -1026,7 +1032,7 @@ function outlineStatus() {
     const d = +s.dur || 0;
     if (ri) {
       ri.classList.toggle("changed", cardChanged(s));
-      ri.querySelector(".t").textContent = s.title || "（未命名）";
+      ri.querySelector(".t").textContent = s.title || tr("（未命名）");
       ri.querySelector(".d").textContent = fmtDur(d);
     }
     if (li) {
@@ -1048,6 +1054,7 @@ function markCard(li, s) {
   const d = li.querySelector(".c-dur"); if (d) d.classList.toggle("chgd", ch("dur"));
 }
 
+const planLabel = label => ["名稱", "說明", "整體故事"].includes(label) ? tr(label) : label;
 function renderStory() {
   const items = storyOf(olWork());
   const box = $("olStoryItems");
@@ -1064,14 +1071,14 @@ function renderStory() {
       if (group) { const g = document.createElement("div"); g.className = "grp"; g.textContent = group; box.appendChild(g); }
     }
     const solo = it.label === it.group; // a whole section of text: no label of its own
-    if (!solo) { const k = document.createElement("div"); k.className = "k"; k.dataset.i = i; k.textContent = it.label; box.appendChild(k); }
-    const ta = textBox(it.text, { cls: solo ? "wide" : "", aria: it.label });
+    if (!solo) { const k = document.createElement("div"); k.className = "k"; k.dataset.i = i; k.textContent = planLabel(it.label); box.appendChild(k); }
+    const ta = textBox(it.text, { cls: solo ? "wide" : "", aria: planLabel(it.label) });
     ta.addEventListener("input", () => editOutline((ol) => { ol.story[i].text = ta.value; }));
     box.appendChild(ta);
   });
-  $("olPlanCount").textContent = count ? `${count} 項` : "";
+  $("olPlanCount").textContent = count ? tr("{0} 項", count) : "";
   $("olPlanBox").hidden = !count;
-  $("olPlan").textContent = proj.plan ? `讀自 ${proj.plan}；執行後每個版本記在自己的 studio-outline.json。` : "沒有找到 research-plan.md，請在上面寫下想怎麼改。";
+  $("olPlan").textContent = proj.plan ? tr("讀自 {0}；執行後每個版本記在自己的 studio-outline.json。", proj.plan) : tr("沒有找到 research-plan.md，請在上面寫下想怎麼改。");
 }
 
 function renderOutline() {
@@ -1091,7 +1098,7 @@ function renderOutline() {
     ri.className = "rail-item" + (s.cut ? " cut" : "") + (isNew ? " new" : "");
     ri.dataset.key = s.key;
     ri.draggable = !s.cut;
-    ri.title = s.cut ? "執行後會移除" : "點一下跳到這個場景 · 拖曳調整順序";
+    ri.title = s.cut ? tr("執行後會移除") : tr("點一下跳到這個場景 · 拖曳調整順序");
     ri.innerHTML = `<span class="grip">${icon("grip", 14)}</span><span class="n">${num}</span><span class="t"></span><span class="d"></span><span class="dot"></span>`;
     ri.onclick = () => goCard(s.key);
     reorderable(ri, s.key);
@@ -1103,26 +1110,26 @@ function renderOutline() {
     li.innerHTML = `
       <div class="c-top">
         <span class="c-num">${num}</span>
-        <input class="c-title" type="text" aria-label="場景標題" placeholder="場景標題" ${s.cut ? "disabled" : ""} />
+        <input class="c-title" type="text" aria-label="${tr("場景標題")}" placeholder="${tr("場景標題")}" ${s.cut ? "disabled" : ""} />
         <div class="c-meta">
-          ${isNew ? `<span class="tag new">${s.from ? `複製自 ${esc(s.from)}` : "新場景"}</span>` : `<span class="tag">${esc(s.id)}</span>`}
-          ${s.cut ? "<span>執行後會移除</span>" : `<span class="c-range"></span>
-          <label class="c-dur"><input type="number" min="0.5" step="0.1" data-f="dur" aria-label="長度（秒）" />秒</label>`}
+          ${isNew ? `<span class="tag new">${s.from ? tr("複製自 {0}", esc(s.from)) : tr("新場景")}</span>` : `<span class="tag">${esc(s.id)}</span>`}
+          ${s.cut ? `<span>${tr("執行後會移除")}</span>` : `<span class="c-range"></span>
+          <label class="c-dur"><input type="number" min="0.5" step="0.1" data-f="dur" aria-label="${tr("長度（秒）")}" />${tr("秒")}</label>`}
         </div>
-        <div class="c-acts">${s.cut ? `<button class="restore" data-a="restore">${icon("undo", 14)}復原</button>` : `
-          ${s.id ? `<button data-a="open" title="在畫面中看這個場景" aria-label="在畫面中看這個場景">${icon("open", 15)}</button>` : ""}
-          <button data-a="dup" title="複製這個場景" aria-label="複製這個場景">${icon("copy", 15)}</button>
-          <button data-a="del" class="danger" title="刪除這個場景" aria-label="刪除這個場景">${icon("trash", 15)}</button>`}</div>
+        <div class="c-acts">${s.cut ? `<button class="restore" data-a="restore">${icon("undo", 14)}${tr("復原")}</button>` : `
+          ${s.id ? `<button data-a="open" title="${tr("在畫面中看這個場景")}" aria-label="${tr("在畫面中看這個場景")}">${icon("open", 15)}</button>` : ""}
+          <button data-a="dup" title="${tr("複製這個場景")}" aria-label="${tr("複製這個場景")}">${icon("copy", 15)}</button>
+          <button data-a="del" class="danger" title="${tr("刪除這個場景")}" aria-label="${tr("刪除這個場景")}">${icon("trash", 15)}</button>`}</div>
       </div>
       <div class="c-fields">
-        <label><span class="field-label">畫面內容 <span class="chg" hidden>已修改</span></span></label>
-        <label><span class="field-label">旁白 / 講稿 <span class="chg" hidden>已修改</span></span></label>
+        <label><span class="field-label">${tr("畫面內容")} <span class="chg" hidden>${tr("已修改")}</span></span></label>
+        <label><span class="field-label">${tr("旁白 / 講稿")} <span class="chg" hidden>${tr("已修改")}</span></span></label>
       </div>`;
     const title = li.querySelector(".c-title");
     title.value = s.title || "";
     title.addEventListener("input", () => editOutline((ol) => { card(ol, s.key).title = title.value; }));
     const [lv, lo] = li.querySelectorAll(".c-fields label");
-    for (const [lab, f, ph] of [[lv, "visual", "畫面上出現什麼：標題、卡片、數字、示範的操作…"], [lo, "voice", "這一段要說的話"]]) {
+    for (const [lab, f, ph] of [[lv, "visual", tr("畫面上出現什麼：標題、卡片、數字、示範的操作…")], [lo, "voice", tr("這一段要說的話")]]) {
       const ta = textBox(s[f], { placeholder: ph });
       ta.dataset.f = f;
       ta.addEventListener("input", () => editOutline((ol) => { card(ol, s.key)[f] = ta.value; }));
@@ -1143,7 +1150,7 @@ function renderOutline() {
 function insRow(at) {
   const li = document.createElement("li");
   li.className = "ins";
-  li.innerHTML = `<button>${icon("plus", 12)}在這裡插入場景</button>`;
+  li.innerHTML = `<button>${icon("plus", 12)}${tr("在這裡插入場景")}</button>`;
   li.querySelector("button").onclick = () => addScene(at);
   return li;
 }
@@ -1157,8 +1164,8 @@ function goCard(key, focus) {
 function addScene(at, from) {
   const key = "new-" + Date.now().toString(36);
   editOutline((ol) => ol.scenes.splice(at, 0, from
-    ? { key, id: null, from: from.id || from.from || null, title: `${from.title}（複本）`, visual: from.visual, voice: from.voice, dur: from.dur }
-    : { key, id: null, title: "新場景", visual: "", voice: "", dur: 8 }));
+    ? { key, id: null, from: from.id || from.from || null, title: tr("{0}（複本）", from.title), visual: from.visual, voice: from.voice, dur: from.dur }
+    : { key, id: null, title: tr("新場景"), visual: "", voice: "", dur: 8 }));
   renderOutline();
   goCard(key, true);
 }
@@ -1169,7 +1176,7 @@ function cardAction(a, key) {
   if (a === "dup") return addScene(olWork().scenes.indexOf(s) + 1, s);
   if (a === "del") {
     if (isNewCard(s)) editOutline((ol) => ol.scenes.splice(ol.scenes.findIndex((x) => x.key === key), 1));
-    else { editOutline((ol) => { card(ol, key).cut = true; }); toast(`「${s.title}」執行後會移除；按「復原」可以拿回來`); }
+    else { editOutline((ol) => { card(ol, key).cut = true; }); toast(tr("「{0}」執行後會移除；按「復原」可以拿回來", s.title)); }
   }
   if (a === "restore") editOutline((ol) => { delete card(ol, key).cut; });
   const y = $("olMain").scrollTop;
@@ -1231,10 +1238,23 @@ $("olDirection").addEventListener("input", () => grow($("olDirection")));
 $("olPlanBox").addEventListener("toggle", () => { localStorage.setItem("edit-studio-plan-open", $("olPlanBox").open ? "1" : ""); growAll(); });
 $("olPlanBox").open = !!localStorage.getItem("edit-studio-plan-open");
 $("olAddEnd").onclick = () => addScene(olWork().scenes.length);
-$("olReset").onclick = () => { if (confirm("把大綱還原成這一版的樣子？大綱上的修改都會丟掉。")) resetOutline(); };
+$("olReset").onclick = () => { if (confirm(tr("把大綱還原成這一版的樣子？大綱上的修改都會丟掉。"))) resetOutline(); };
 
 // ================= start =================
 (async () => {
+  setupLanguage(() => {
+    if (saveMessage) setSaveState(...saveMessage);
+    if (!proj) return;
+    hideMenu();
+    $("toast").hidden = true;
+    renderTimeline();
+    renderSide();
+    renderOutline();
+    renderBanner();
+    preview();
+    fit();
+    drawBoxes();
+  });
   paintIcons();
   S = await api("/api/state");
   draft = S.draft;
